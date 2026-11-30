@@ -42,11 +42,11 @@ folder of a topic as its own root in that topic's graph (label = repo name), e.g
 ### Proposed topics (confirm or edit)
 | Graph (plugin name) | Prefix | Roots (repos / folders) |
 |---|---|---|
-| `dp` — data ingestion, medallions, reports | `dp-` | lake_medallions_template, RD_lake_medallions, RD_Quarto_example, R_projects (+ churn, R_tree_EDA, rd_oblique_trees if they hold skills) |
+| `dp` — data ingestion, medallions, reports | `dp-` | RD_lake_medallions, RD_Quarto_example, R_projects (+ churn, R_tree_EDA, rd_oblique_trees if they hold skills) |
 | `film` — movie making | `film-` | ai-film-lab-v2, video presentations folder, Blender folder |
 | `radio` — ham radio APKs | `radio-` | apk-codec2-recorder, apk-codec2flatraster, apk-pocket-psk, apk-cw-news |
 | `stash` — personal Deepstash APK | `stash-` | the Deepstash repo (not identified yet — fill in) |
-| `android` — shared Android build/release skills | `android-` | `%USERPROFILE%\.claude\skills` (only the `android-*` skills) |
+| `android` — shared Android build/release skills | `android-` | `%USERPROFILE%\.claude\skills` (only the `android-*` skills; none exist yet) |
 | `meta` — skills about skills | `meta-` | `%USERPROFILE%\.claude\skills` (skill-creator, linters) |
 
 Not assigned yet — decide per repo: apk-prisoner-15, apk-news-reader, apk-heart-sounds, obsidian.

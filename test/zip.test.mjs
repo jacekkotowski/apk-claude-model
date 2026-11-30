@@ -41,7 +41,9 @@ with zipfile.ZipFile(sys.argv[1], 'w', getattr(zipfile, sys.argv[2])) as z:
     z.writestr('root/empty.txt', '')
     z.writestr(zipfile.ZipInfo('root/dir/'), '')
 `;
-  execFileSync('python3', ['-I', '-c', code, file, compression]);
+  const args = ['-I', '-c', code, file, compression];
+  try { execFileSync('python3', args, { stdio: 'pipe' }); }
+  catch { execFileSync('python', args, { stdio: 'pipe' }); } // Windows: python3 is the Store stub
   const bytes = readFileSync(file);
   rmSync(dir, { recursive: true, force: true });
   return bytes;
