@@ -16,8 +16,8 @@ works — only the Folders button stays hidden.
 ```
 winget install OpenJS.NodeJS.LTS Git.Git Python.Python.3.12
 npm install -g @anthropic-ai/claude-code
-git clone https://github.com/jacekkotowski/apk-claude-model C:\Projects\tools\apk-claude-model
-cd C:\Projects\tools\apk-claude-model
+git clone https://github.com/jacekkotowski/apk-claude-model C:\Users\jacek\code\apk-claude-model
+cd C:\Users\jacek\code\apk-claude-model
 claude          # then say: start
 ```
 CLAUDE.md is read automatically.
@@ -34,16 +34,10 @@ that don't (`name-prefix`).
 **Rule 3 — skills live in the repo they serve**, at `<repo>/.claude/skills/<prefix>-.../SKILL.md`.
 Only truly cross-topic skills go to `%USERPROFILE%\.claude\skills` (global).
 
-**Rule 4 — clone repos into topic folders**, so one root = one topic:
-```
-C:\Projects\
-  data\     lake_medallions_template, RD_lake_medallions, RD_Quarto_example, R_projects, ...
-  film\     ai-film-lab-v2, video presentations, Blender
-  radio\    apk-codec2-recorder, apk-codec2flatraster, apk-pocket-psk, apk-cw-news
-  stash\    <the personal Deepstash app repo>
-  tools\    apk-claude-model
-```
-If you don't want to move folders, add each repo folder as its own root instead — same result, more roots.
+**Rule 4 — roots are repo folders.** All repos live in `C:\Users\jacek\code\<repo>`. Add each repo
+folder of a topic as its own root in that topic's graph (label = repo name), e.g. the `radio` graph gets
+`C:\Users\jacek\code\apk-codec2-recorder`, `C:\Users\jacek\code\apk-pocket-psk`, … Never add the whole
+`C:\Users\jacek\code` folder as a root: that would mix all topics in one graph.
 
 ### Proposed topics (confirm or edit)
 | Graph (plugin name) | Prefix | Roots (repos / folders) |
