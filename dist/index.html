@@ -6137,7 +6137,7 @@ body.lib-open .zoomctl { left: 322px; }
   }
 
 
-    /* ================================================================== WORKSPACES UI (inlined into ui.js by build.py at /*@@WS@@*/) */
+    /* ================================================================== WORKSPACES UI (inlined into ui.js by build.py at the WS marker) */
   const WS = { st: null, assign: {}, roots: [], labels: new Map(), banner: null, sels: [], ready: null };
   const wsUsable = () => !!(WS.st && WS.st.available && typeof SGWorkspace !== 'undefined');
   const wsLabel = id => WS.labels.get(id) || '(unknown folder)';
@@ -6178,7 +6178,7 @@ body.lib-open .zoomctl { left: 322px; }
     const used = new Set(S.project ? S.project.nodes.filter(n => n.origin && n.origin.rootId).map(n => n.origin.rootId) : []);
     const roots = WS.roots.filter(r => used.has(r.id));
     if (S.rootFilter && !roots.some(r => r.id === S.rootFilter)) S.rootFilter = '';
-    s.replaceChildren(h('option', { value: '' }, 'All folders'), roots.map(r => h('option', { value: r.id }, r.label)));
+    s.replaceChildren(h('option', { value: '' }, 'All folders'), ...roots.map(r => h('option', { value: r.id }, r.label)));
     s.value = S.rootFilter || '';
     s.style.display = wsUsable() && roots.length ? '' : 'none';
   }
@@ -6412,9 +6412,11 @@ body.lib-open .zoomctl { left: 322px; }
       });
       const un = by('unchanged');
       if (un.length) body.append(h('details', { class: 'grp' }, h('summary', null, `Same as on disk (${un.length})`), h('div', { class: 'wsunch mono' }, un.map(i => i.name).join(', '))));
+      const metaNote = ds.items.some(it => it.files.some(f => f.status === 'changed' && /^\+\s+skillgraph-/m.test(f.diff || '')))
+        ? h('p', { class: 'hintx' }, 'The first time a skill is saved, a small "metadata" block (skillgraph-id, type, tier) is added to its SKILL.md so the graph can recognise it again. Open a file to see exactly what changes.') : null;
       const bk = h('input', { type: 'checkbox', checked: ds.backup }); bk.addEventListener('change', () => { ds.backup = bk.checked; });
-      box.replaceChildren(h('p', { class: 'hintx' }, G ? 'Nothing is written until you press the button below. Files are never deleted.' : 'Review what will be overwritten. Nothing is written until you press the button. Nothing is ever deleted.'),
-        chips, body, h('label', { class: 'chk' }, bk, h('span', null, G ? 'Keep a backup copy (.bak) of every file I replace' : 'Backup each overwritten file as <file>.bak-YYYYMMDD-HHMMSS')));
+      box.replaceChildren(...[h('p', { class: 'hintx' }, G ? 'Nothing is written until you press the button below. Files are never deleted.' : 'Review what will be overwritten. Nothing is written until you press the button. Nothing is ever deleted.'),
+        chips, metaNote, body, h('label', { class: 'chk' }, bk, h('span', null, G ? 'Keep a backup copy (.bak) of every file I replace' : 'Backup each overwritten file as <file>.bak-YYYYMMDD-HHMMSS'))].filter(Boolean));
       const n = count();
       wsFoot(m, [{ label: 'Close', onClick: () => m.close() }, { label: 'Check again', onClick: () => load() },
         { label: n ? (G ? `Save ${n} file${n === 1 ? '' : 's'}` : `Write ${n} file${n === 1 ? '' : 's'}`) : 'Nothing to write', primary: true, disabled: !n, onClick: doApply }]);
