@@ -7,7 +7,7 @@ blocks), so Claude knows the structure and triggers. Output = Claude Code plugin
 ## Start of every session
 1. Run `node --test test/*.test.mjs` (expect all pass, Node 22+) and `python build.py`
    (-> dist/index.html). Report results before changing anything.
-2. Read as needed, in this order: README.md, SPEC.md, SPEC-2.md, the decision comment block at
+2. Read as needed, in this order: README.md, INSTALL.md (topics, roots, prefixes), SPEC.md, SPEC-2.md, the decision comment block at
    the top of src/core.js, notes/workspace-ui.md, notes/desktop.d.ts.
 
 ## Architecture

@@ -7,6 +7,8 @@ Output is a Claude Code plugin folder (`skills/<name>/SKILL.md`, `agents/*.md`, 
 One offline HTML file, no dependencies. Runs in Chrome/Edge on Windows and Chrome on Android (touch).
 Published as a claude.ai artifact with cloud sync between devices; installable as a Windows app from the Claude desktop app for direct disk access.
 
+**Install and organize your skill repos by topic: see [INSTALL.md](INSTALL.md).**
+
 ## Features
 - Node types: router, skill, reference, meta-skill, agent, connector (MCP), parallel thread (fan-out / join)
 - 10 edge kinds: REQUIRED, OPTIONAL, NEXT, DELEGATE, FORK, PRELOAD, TOOL, WORKER, PARALLEL, CREATES — each writes a fixed line into the parent's generated block (`<!-- skillgraph:begin v1 -->`) or frontmatter
