@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Skill Graph Studio</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<style>/*CSS*/</style>
+</head>
+<body>
+<div id="app">
+  <header id="toolbar"></header>
+  <main id="main">
+    <section id="canvasWrap">
+      <div id="viewport">
+        <svg id="edges" xmlns="http://www.w3.org/2000/svg"><defs id="defs"></defs></svg>
+        <div id="cards"></div>
+      </div>
+      <div id="focusBar" hidden></div>
+      <div id="zoomctl" class="zoomctl"></div>
+      <div id="hint" class="hint" hidden></div>
+    </section>
+    <section id="outline" hidden></section>
+    <aside id="panel" aria-live="polite"></aside>
+  </main>
+  <div id="modalRoot"></div>
+  <div id="menuRoot"></div>
+  <div id="toasts"></div>
+  <input id="fileInput" type="file" multiple accept=".zip,.json,.md" hidden>
+</div>
+<script>/*JS*/</script>
+</body>
+</html>
