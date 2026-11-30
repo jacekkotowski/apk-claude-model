@@ -167,7 +167,7 @@
   // ───────────────────────────── data model ─────────────────────────────
   function defaultMeta() {
     return { name: 'Untitled skill graph', pluginName: 'my-plugin', version: '0.1.0', description: '',
-      namespaceRefs: false, contextTokens: 200000, defaultTarget: 'portable' };
+      namespaceRefs: false, contextTokens: 200000, defaultTarget: 'portable', writeTrackingMetadata: false };
   }
   function defaultCC() {
     return { userInvocable: true, disableModelInvocation: false, model: '', effort: '', allowedTools: '', background: null };
@@ -826,12 +826,34 @@
     }
     const md = {};
     for (const [k, v] of Object.entries(node.metadata || {})) if (!/^skillgraph-/.test(k)) md[k] = v == null ? '' : String(v);
-    md['skillgraph-type'] = node.type;
-    md['skillgraph-tier'] = String(node.tier == null ? DEFAULT_TIER[node.type] : node.tier);
-    md['skillgraph-status'] = node.status || 'draft';
-    md['skillgraph-id'] = node.id;
-    entries.push(['metadata', md]);
-    return entries;
+    const src = node.srcFront && node.srcFront.raw ? node.srcFront : null;
+    if (!src || src.tracked || p.project.writeTrackingMetadata === true) {
+      md['skillgraph-type'] = node.type;
+      md['skillgraph-tier'] = String(node.tier == null ? DEFAULT_TIER[node.type] : node.tier);
+      md['skillgraph-status'] = node.status || 'draft';
+      md['skillgraph-id'] = node.id;
+    }
+    if (Object.keys(md).length || (src && 'metadata' in src.raw)) entries.push(['metadata', md]);
+    return src ? keepSourceFront(entries, src) : entries;
+  }
+
+  // Imported files keep their own key order and spelling: a key whose value did not change is
+  // written back exactly as it was read, so an untouched file compiles to the same bytes.
+  function sameFrontValue(raw, k, v) {
+    let pv;
+    try { pv = parseFrontmatter('---\nk:' + (raw === '' || raw[0] === '\n' ? raw : ' ' + raw) + '\n---\n').data.k; } catch (e) { return false; }
+    const norm = (x) => (x && typeof x === 'object' && !Array.isArray(x))
+      ? JSON.stringify(Object.keys(x).map((kk) => [kk, x[kk] == null ? '' : typeof x[kk] === 'object' ? JSON.stringify(x[kk]) : String(x[kk])]))
+      : Array.isArray(x) ? JSON.stringify(x.map(String)) : String(x == null ? '' : x);
+    return norm(pv) === norm(v);
+  }
+  function keepSourceFront(entries, src) {
+    const out = entries.map(([k, v]) => {
+      if (!(k in src.raw) || (v && typeof v === 'object' && !Array.isArray(v) && '$raw' in v)) return [k, v];
+      return sameFrontValue(src.raw[k], k, v) ? [k, { $raw: src.raw[k] }] : [k, v];
+    });
+    const pos = (k) => { const i = src.order.indexOf(k); return i < 0 ? Infinity : i; };
+    return out.map((e, i) => [e, i]).sort((a, b) => (pos(a[0][0]) - pos(b[0][0])) || (a[1] - b[1])).map((x) => x[0]);
   }
 
   function agentFrontmatter(p, ix, node) {
@@ -971,6 +993,7 @@
         status: STATUSES.includes(meta['skillgraph-status']) ? meta['skillgraph-status'] : (Object.keys(meta).length ? 'draft' : 'active'),
         id: typeof meta['skillgraph-id'] === 'string' ? meta['skillgraph-id'] : '',
         body: stripLeadingBlank(fm.body),
+        srcFront: fm.order.length ? { order: fm.order.slice(), raw: Object.assign({}, fm.raw), tracked: Object.keys(meta).some((k) => /^skillgraph-/.test(k)) } : null,
       },
     };
   }
@@ -1250,7 +1273,7 @@
           const keepExtra = {};
           if (effTarget(p, node) === 'portable') for (const [k, v] of Object.entries(node.extraFrontmatter || {})) if (!PORTABLE_KEYS.has(k)) keepExtra[k] = v;
           Object.assign(node, { name: f.name, description: f.description, whenToUse: f.whenToUse, license: f.license, body: f.body,
-            extraFrontmatter: Object.assign(keepExtra, f.extraFrontmatter), metadata: f.metadata });
+            extraFrontmatter: Object.assign(keepExtra, f.extraFrontmatter), metadata: f.metadata, srcFront: f.srcFront });
           if (SKILL_LIKE.has(f.type)) node.type = f.type;
           if ('skillgraph-tier' in (r.fm.data.metadata || {})) node.tier = f.tier;
           if ('skillgraph-status' in (r.fm.data.metadata || {})) node.status = f.status;
@@ -1278,7 +1301,7 @@
       usedIds.add(id);
       node = newNode(f.type, { id, name: f.name, description: f.description, whenToUse: f.whenToUse, domain: f.name.includes('-') ? f.name.split('-')[0] : '',
         tier: f.tier, status: f.status, target: r.detected, body: f.body, files: sp.files.map((x) => newFile(info, x)), license: f.license, cc: f.cc,
-        extraFrontmatter: f.extraFrontmatter, metadata: f.metadata, evals: sp.evals || [] });
+        extraFrontmatter: f.extraFrontmatter, metadata: f.metadata, srcFront: f.srcFront, evals: sp.evals || [] });
       p.nodes.push(node);
       if (fromJson) warnings.push(`${f.name}: not in skillgraph.json; added as a new node`);
       pending.push({ node, forkRef: r.forkRef, fm: r.fm });

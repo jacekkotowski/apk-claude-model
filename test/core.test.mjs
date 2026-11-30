@@ -638,3 +638,15 @@ test('exports: styles and constants', () => {
   assert.equal(n.cc.userInvocable, true);
   assert.equal(n.cc.model, 'x');
 });
+
+test('imported skill without tracking keeps its frontmatter bytes; edit changes one line', () => {
+  const src = '---\nname: foo-bar\nmodel: sonnet\ndescription: Does x: y, when asked\nallowed-tools: Read\n---\n\nBody text.\n';
+  const files = { 'skills/foo-bar/SKILL.md': src };
+  const p = C.importFiles(files).project;
+  assert.equal(C.compileProject(p)['skills/foo-bar/SKILL.md'], src);
+  p.nodes[0].description += ' TEST';
+  const out = C.compileProject(p)['skills/foo-bar/SKILL.md'];
+  assert.equal(out, src.replace('description: Does x: y, when asked', 'description: "Does x: y, when asked TEST"'));
+  p.project.writeTrackingMetadata = true;
+  assert.match(C.compileProject(p)['skills/foo-bar/SKILL.md'], /skillgraph-id:/);
+});
