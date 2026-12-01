@@ -2120,18 +2120,35 @@
 
   // ───────────────────────────── suggest links ─────────────────────────────
   // Proposes edges from plain-text mentions: where node A's description or body (outside generated blocks)
-  // names node B as a whole token, A → B is suggested unless an edge A → B already exists. The kind is guessed
-  // from the wording of the first sentence that names B (NEXT for "then/next/after/hand off", REQUIRED for
-  // "load/read/use/requires/must/before", else OPTIONAL) and is always one allowedKinds() permits.
-  // Returns [{from, to, kind, allowed, condition, sentence, count}], sorted by source then target name.
-  const NEXT_RE = /\b(then|next|afterwards?|after that|hands? (it )?(off|over)|continues? (with|to)|followed by|moves? on to)\b|→|->/i;
-  const REQ_RE = /\b(loads?|reads?|uses?|requires?|needs?|must|always|first|before|calls?|runs?|follows?)\b/i;
+  // names node B as a whole token. Rules, from a review of real skill folders:
+  //  - Direction: a sentence about when to load A itself ("Load before …", "Use after X", "(X and Y load it)",
+  //    "whichever route made …") names A's callers, so the edge is B → A (reason 'reversed').
+  //  - A name that is a plain word (no hyphen) counts only in `backticks` (else "git status" would match).
+  //  - "…, not this skill" / "instead of" marks a hand-off elsewhere: skipped.
+  //  - Low confidence (never pre-selected): the sentence names 3+ nodes (a list), is a table row or a quote,
+  //    or has no linking verb. High confidence otherwise.
+  //  - Kind: NEXT for then/next/after/hand off, REQUIRED for load/read/use/requires/must/before, else
+  //    OPTIONAL; reversed "Use after X" is X → A NEXT; always one allowedKinds() permits.
+  // One proposal per ordered pair (the best one); pairs that already have an edge are skipped.
+  // Returns [{from, to, fromName, toName, kind, allowed, condition, sentence, count, confidence:'high'|'low', reason}].
+  const NEXT_RE = /\b(then|next|afterwards?|after that|hands? (it )?(off|over)|continues? (with|to)|followed by|moves? on to)\b/i;
+  const REQ_RE = /\b(loads?|reads?|uses?|requires?|needs?|must|always|first|before|calls?|runs?|follows?|starts?)\b/i;
+  const LINK_RE = /\b(see|from|via|per)\b/i;
+  const SELF_RE = /^(load|use|run|read)\s+(before|after|when|whenever|for|this|only)\b|\b(load|use|read)s? it\b|\bwhichever route\b/i;
+  const NOT_RE = /\bnot this skill\b|\binstead of\b|\brather than\b/i;
   function suggestLinks(project) {
     const p = normalizeProject(project);
     const ix = index(p);
     const targets = p.nodes.filter((n) => n.type !== 'parallel' && n.name && n.name.length >= 3);
-    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const out = [];
+    const reOf = (nm) => (/-/.test(nm) ? new RegExp('(^|[^\\w-])(?:[\\w-]+:)?' + esc(nm) + '(?![\\w-])', 'g') : new RegExp('`(?:[\\w-]+:)?' + esc(nm) + '`', 'g'));
+    const nameOf = (n) => (n.type === 'connector' ? (n.server || n.name) : n.name);
+    const best = new Map();
+    const put = (x) => {
+      const k = x.from + '>' + x.to;
+      const o = best.get(k);
+      if (!o || (o.confidence === 'low' && x.confidence === 'high')) best.set(k, o ? Object.assign(x, { count: x.count + o.count }) : x);
+      else o.count += x.count;
+    };
     for (const a of p.nodes) {
       if (!(isSkillLike(a) || a.type === 'agent')) continue;
       let body = String(a.body || '');
@@ -2141,28 +2158,41 @@
       const sentences = text.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
       for (const b of targets) {
         if (b.id === a.id) continue;
-        const nm = b.type === 'connector' ? (b.server || b.name) : b.name;
-        const re = new RegExp('(^|[^\\w-])(?:[\\w-]+:)?' + esc(nm) + '(?![\\w-])', 'g');
-        const count = (text.match(re) || []).length;
-        if (!count) continue;
-        if (ix.out(a.id).some((e) => e.to === b.id)) continue;
-        const allowed = allowedKinds(a, b);
+        const re = reOf(nameOf(b));
+        const hits = sentences.filter((s) => { re.lastIndex = 0; return re.test(s); });
+        if (!hits.length) continue;
+        const scored = hits.map((s) => {
+          const names = targets.filter((t) => { const r2 = reOf(nameOf(t)); return r2.test(s); }).length;
+          const bare = targets.reduce((t, n) => t.replace(reOf(nameOf(n)), ' '), s); // "first" in anatomy-first-aid is not a word
+          const lowWhy = /^\|/.test(s) ? 'table row' : /^>/.test(s) ? 'quoted note' : names >= 3 ? 'list of ' + names + ' skills' : !(REQ_RE.test(bare) || NEXT_RE.test(bare) || LINK_RE.test(bare)) ? 'no linking word' : '';
+          return { s, bare, names, lowWhy, not: NOT_RE.test(s), self: SELF_RE.test(s) };
+        }).filter((h) => !h.not);
+        if (!scored.length) continue;
+        const h = scored.find((x) => x.self) || scored.find((x) => !x.lowWhy) || scored[0];
+        let from = a, to = b, reason = h.lowWhy;
+        if (h.self) { from = b; to = a; reason = 'reversed: the sentence says when to load ' + a.name; }
+        if (ix.out(from.id).some((e) => e.to === to.id)) continue;
+        const allowed = allowedKinds(from, to);
         if (!allowed.length) continue;
-        re.lastIndex = 0;
-        const sentence = sentences.find((s) => { re.lastIndex = 0; return re.test(s); }) || '';
+        const s = h.s;
         let kind = allowed.length === 1 ? allowed[0]
-          : NEXT_RE.test(sentence) && allowed.includes('NEXT') ? 'NEXT'
-          : REQ_RE.test(sentence) && allowed.includes('REQUIRED') ? 'REQUIRED'
+          : h.self ? (/\bafter\b/i.test(s) && allowed.includes('NEXT') ? 'NEXT' : allowed.includes('REQUIRED') ? 'REQUIRED' : allowed[0])
+          : NEXT_RE.test(h.bare) && allowed.includes('NEXT') ? 'NEXT'
+          : REQ_RE.test(h.bare) && allowed.includes('REQUIRED') ? 'REQUIRED'
           : allowed.includes('OPTIONAL') ? 'OPTIONAL' : allowed[0];
+        if (!h.self && kind === 'REQUIRED' && allowed.includes('OPTIONAL') && new RegExp('\\bthe `?' + esc(nameOf(to)) + '`? (rule|section|step)', 'i').test(s)) kind = 'OPTIONAL';
+        // "Topic words: `skill`" picks a skill by subject: it applies only when the subject comes up.
+        if (!h.self && kind === 'REQUIRED' && allowed.includes('OPTIONAL') && new RegExp(':\\s*`?' + esc(nameOf(to)) + '`?\\s*($|\\()').test(s)) kind = 'OPTIONAL';
         let condition = '';
         if (kind === 'OPTIONAL' || kind === 'NEXT') {
-          const m = /\b(if|when|whenever|unless|once)\b\s+([^.,;:()]{3,90})/i.exec(sentence);
+          const m = /\b(if|when|whenever|unless|once)\b\s+([^.,;:()]{3,90})/i.exec(s);
           if (m) condition = (m[1] + ' ' + m[2]).trim().replace(/[,\s]+$/, '');
         }
-        out.push({ from: a.id, to: b.id, fromName: a.name, toName: nm, kind, allowed, condition, sentence: sentence.slice(0, 240), count });
+        put({ from: from.id, to: to.id, fromName: nameOf(from), toName: nameOf(to), kind, allowed, condition,
+          sentence: s.slice(0, 240), count: hits.length, confidence: h.self || !h.lowWhy ? 'high' : 'low', reason });
       }
     }
-    return out.sort((x, y) => cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
+    return Array.from(best.values()).sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'high' ? -1 : 1) || cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
   }
 
   return {

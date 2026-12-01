@@ -679,3 +679,35 @@ test('suggestLinks proposes edges from mentions, guesses kind, skips existing ed
   assert.ok(C.addEdge(p, e.from, e.to, e.kind).edge);
   assert.equal(C.suggestLinks(p).length, 2);
 });
+
+test('suggestLinks rules: reversed "load before", backticks for plain words, lists low, negation skipped', () => {
+  const files = {
+    'skills/film-narrate/SKILL.md': '---\nname: film-narrate\ndescription: Write narration. Load before writing any narration, whichever route made the slides (film-make).\n---\n\nRun git status first.\n',
+    'skills/film-make/SKILL.md': '---\nname: film-make\ndescription: Make a film\n---\n\nAsk `status` for the state. A shot too long is a film-cut job, not this skill.\n\nExamples: film-narrate, film-cut, film-ship.\n',
+    'skills/film-cut/SKILL.md': '---\nname: film-cut\ndescription: Cut\n---\n\nUse after film-make is done.\n',
+    'skills/film-ship/SKILL.md': '---\nname: film-ship\ndescription: Ship\n---\n\nBody.\n',
+    'skills/status/SKILL.md': '---\nname: status\ndescription: Show state\n---\n\nBody.\n',
+  };
+  const s = C.suggestLinks(C.importFiles(files).project);
+  const pick = (a, b) => s.find((x) => x.fromName === a && x.toName === b);
+  const r = pick('film-make', 'film-narrate');
+  assert.equal(r.kind, 'REQUIRED'); assert.equal(r.confidence, 'high'); assert.match(r.reason, /reversed/);
+  assert.equal(pick('film-narrate', 'film-make'), undefined);
+  assert.equal(pick('film-narrate', 'status'), undefined, 'plain word without backticks');
+  assert.ok(pick('film-make', 'status'));
+  assert.equal(pick('film-make', 'film-ship').confidence, 'low');
+  const cut = pick('film-make', 'film-cut'); // from film-cut's "Use after film-make", not from the negated sentence
+  assert.equal(cut.kind, 'NEXT'); assert.equal(cut.confidence, 'high'); assert.match(cut.reason, /reversed/);
+  assert.equal(pick('film-cut', 'film-make'), undefined);
+});
+
+test('suggestLinks: "topic: `skill`" routing lines are OPTIONAL, "the X rule" references are OPTIONAL', () => {
+  const files = {
+    'skills/film-scene/SKILL.md': '---\nname: film-scene\ndescription: Scenes\n---\n\nThe body, first aid, anatomy: `film-body`\n\nIt runs only when asked (the `film-ship` rule).\n',
+    'skills/film-body/SKILL.md': '---\nname: film-body\ndescription: Body\n---\n\nBody.\n',
+    'skills/film-ship/SKILL.md': '---\nname: film-ship\ndescription: Ship\n---\n\nBody.\n',
+  };
+  const s = C.suggestLinks(C.importFiles(files).project);
+  assert.equal(s.find((x) => x.toName === 'film-body').kind, 'OPTIONAL');
+  assert.equal(s.find((x) => x.toName === 'film-ship').kind, 'OPTIONAL');
+});

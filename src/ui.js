@@ -625,13 +625,16 @@
   /* Suggest links: proposals come from SGCore.suggestLinks; nothing changes until "Add". */
   function openSuggest() {
     const byId = id => S.project.nodes.find(n => n.id === id);
-    const rows = C.suggestLinks(S.project).map(x => Object.assign({ on: false }, x));
+    const rows = C.suggestLinks(S.project).map(x => Object.assign({ on: x.confidence === 'high' }, x));
     if (!rows.length) { toast('No suggestions: no skill names another skill that is not already linked.'); return; }
     const list = h('div', { class: 'sglist' });
     const count = h('span', { class: 'note' });
     const upd = () => { count.textContent = rows.filter(r => r.on).length + ' of ' + rows.length + ' selected'; };
     const draw = () => {
-      list.replaceChildren(...rows.map(r => {
+      const nHigh = rows.filter(r => r.confidence === 'high').length;
+      list.replaceChildren(...rows.flatMap((r, i) => {
+        const head = i === 0 && nHigh ? [h('div', { class: 'sec-h' }, 'Clear links (' + nHigh + '), selected')]
+          : i === nHigh ? [h('div', { class: 'sec-h' }, 'Less sure (' + (rows.length - nHigh) + '), not selected')] : [];
         const cb = h('input', { type: 'checkbox' }); cb.checked = r.on;
         cb.addEventListener('change', () => { r.on = cb.checked; upd(); });
         const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, k); if (k === r.kind) o.selected = true; return o; }));
@@ -644,17 +647,18 @@
           [r.from, r.to, r.fromName, r.toName] = [r.to, r.from, r.toName, r.fromName];
           r.allowed = al; if (!al.includes(r.kind)) r.kind = al[0]; draw();
         } }, '⇄');
-        return h('div', { class: 'sgrow' },
-          h('label', { class: 'sgh' }, cb, h('span', { class: 'mono' }, r.fromName), h('span', { class: 'note' }, ' → '), h('span', { class: 'mono' }, r.toName)),
+        return head.concat(h('div', { class: 'sgrow' + (r.confidence === 'high' ? '' : ' low') },
+          h('label', { class: 'sgh' }, cb, h('span', { class: 'mono' }, r.fromName), h('span', { class: 'note' }, ' → '), h('span', { class: 'mono' }, r.toName),
+            r.reason ? h('span', { class: 'chip' + (r.confidence === 'high' ? ' gen' : ' warn') }, r.reason) : null),
           h('div', { class: 'sgctl' }, kind, cond, flip),
-          h('div', { class: 'sgs note' }, '“' + r.sentence + '”' + (r.count > 1 ? '  (named ' + r.count + '×)' : '')));
+          h('div', { class: 'sgs note' }, '“' + r.sentence + '”' + (r.count > 1 ? '  (named ' + r.count + '×)' : ''))));
       }));
       upd();
     };
     const all = (v) => { rows.forEach(r => { r.on = v; }); draw(); };
     draw();
     modal({ title: 'Suggest links', wide: true, content: h('div', null,
-      h('p', { class: 'hintx' }, 'Each row is a place where one skill names another in its text. Tick the arrows you want, fix the type or direction (⇄), then Add. The type is a guess from the sentence.'),
+      h('p', { class: 'hintx' }, 'Each row is a place where one skill names another in its text. Clear links are selected; less sure ones (lists, tables, quotes) are not. Direction comes from the wording, so "Load before …" in a skill points the arrow at that skill. Change anything, then Add.'),
       h('div', { class: 'sgtop' }, h('button', { class: 'btn sm', onclick: () => all(true) }, 'Select all'), h('button', { class: 'btn sm', onclick: () => all(false) }, 'Select none'), count),
       list),
       buttons: [{ label: 'Cancel' }, { label: 'Add selected', primary: true, onClick: () => {
