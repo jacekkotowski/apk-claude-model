@@ -1108,7 +1108,7 @@
         if (!G) box.append(rawFrontmatter(n));
       }
     }
-    box.append(textField(n, 'notes', 'Notes (editor only, never compiled)', ids, { multi: true, rows: 2 }));
+    box.append(textField(n, 'notes', 'Notes / comments (saved in skillgraph.json, never written into the skill)', ids, { multi: true, rows: 2 }));
     return box;
   }
   function rawFrontmatter(n) {

@@ -7,6 +7,15 @@ Output is a Claude Code plugin folder (`skills/<name>/SKILL.md`, `agents/*.md`, 
 One offline HTML file, no dependencies. Runs in Chrome/Edge on Windows and Chrome on Android (touch).
 Published as a claude.ai artifact with cloud sync between devices; installable as a Windows app from the Claude desktop app for direct disk access.
 
+## Try it in one minute
+- **Open in the browser:** https://jacekkotowski.github.io/apk-claude-model/ (no install, no Claude account)
+- **A ready example:** [data pipeline (R, SQL Server, Power BI)](https://jacekkotowski.github.io/apk-claude-model/?example=dp)
+  · [film production](https://jacekkotowski.github.io/apk-claude-model/?example=film), or File → Open example
+- **Walkthrough:** [docs/DEMO.md](docs/DEMO.md), map a messy reporting estate in five minutes
+- **Offline:** download [`dist/index.html`](dist/index.html), double-click it, File → Import a `skillgraph.json`
+- **Save:** File → Export skillgraph.json (notes and layout included). Scanning and saving skill folders on disk
+  needs the Claude desktop app.
+
 **Install and organize your skill repos by topic: see [INSTALL.md](INSTALL.md).**
 
 ## Features
