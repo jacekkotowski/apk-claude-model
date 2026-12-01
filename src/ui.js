@@ -29,6 +29,9 @@
   };
   const SHORT0 = { REQUIRED: 'REQ', OPTIONAL: 'OPT', NEXT: 'NEXT', PARALLEL: 'PAR', WORKER: 'WORK', DELEGATE: 'DEL', FORK: 'FORK', PRELOAD: 'PRE', TOOL: 'TOOL', CREATES: 'NEW' };
   const shortOf = k => KS(k).short || KS(k).tag || SHORT0[k] || k;
+  // Plain words for arrow kinds (Guided mode); the technical kind stays in the tooltip and in Expert mode.
+  const PLAIN_SHORT = { REQUIRED: 'always uses', OPTIONAL: 'sometimes uses', NEXT: 'then goes to', PARALLEL: 'fans out to', WORKER: 'for each item', DELEGATE: 'hands off to', FORK: 'runs as', PRELOAD: 'knows', TOOL: 'uses tool', CREATES: 'creates', GUARDS: 'guards' };
+  const kindWord = k => (S.mode === 'guided' && PLAIN_SHORT[k]) || shortOf(k);
   const TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel', 'hook'];
   const TYPE_HINT = { router: 'Entry point, tier 0', skill: 'Workflow or sub-skill', ref: 'Leaf reference material', meta: 'Skill that creates skills', agent: 'Subagent definition', connector: 'MCP server and tools', parallel: 'Fan-out lane of workers', hook: 'Command run on a Claude Code event' };
   const KINDS_ALL = Object.keys(KIND_FB);
@@ -205,7 +208,7 @@
 
   let saveT = 0;
   function scheduleSave() {
-    S.saveState = 'saving'; updateSaved();
+    S.saveState = 'saving'; S.fileDirty = true; updateSaved();
     clearTimeout(saveT);
     saveT = setTimeout(() => { let ok = false; try { ok = STORE.save(S.project); } catch (e) { ok = false; } S.saveState = ok ? 'saved' : 'failed'; updateSaved(); }, 400);
     if (typeof SGCloud !== 'undefined') SGCloud.notifyChange();
@@ -379,7 +382,7 @@
   function edgeD(p) { const c = clamp(Math.abs(p.x2 - p.x1) / 2 + 30, 50, 190); return `M${p.x1},${p.y1} C${p.x1 + c},${p.y1} ${p.x2 - c},${p.y2} ${p.x2},${p.y2}`; }
   function edgeLabel(e) {
     const c = (e.condition || '').trim() || (e.kind === 'TOOL' && e.tool) || '';
-    return { k: shortOf(e.kind), c: c ? trunc(c, 28) : '' };
+    return { k: kindWord(e.kind), c: c ? trunc(c, 28) : '' };
   }
   function edgeState(g, e) {
     if (!g || !e) return;
@@ -398,6 +401,7 @@
     const t1 = sv('tspan', { class: 'k' }); t1.setAttribute('fill', ks.color);
     const t2 = sv('tspan', { class: 'c' });
     text.append(t1, t2); lab.append(rect, text); g.append(hit, line, lab);
+    const tip = sv('title'); tip.textContent = e.kind + (KIND_HELP[e.kind] ? ': ' + KIND_HELP[e.kind] : ''); g.append(tip);
     const l = edgeLabel(e); t1.textContent = l.k; t2.textContent = l.c ? ' · ' + l.c : '';
     g._parts = { hit, line, rect, text, lab, t1, t2 };
     return g;
@@ -688,8 +692,21 @@
     updateCardStates(); renderPanel(); updateToolbar();
     if (sel && sel.kind === 'node' && isNarrow() && S.view === 'graph') centerOn(sel.id);
   }
+  // Template: copy a node (text, sections, attachments, settings) without its arrows, folder link or disk shape.
+  function duplicateNode(id) {
+    const n = node(id); if (!n) return;
+    const props = JSON.parse(JSON.stringify(n));
+    ['id', 'origin', 'srcFront', 'srcNoRes', 'srcNoEol'].forEach(k => delete props[k]);
+    props.name = n.type === 'parallel' || n.type === 'hook' ? n.name : uniqueName(n.name + '-copy');
+    props.x = (n.x || 0) + 40; props.y = (n.y || 0) + 120;
+    if ('status' in props) props.status = 'draft';
+    pushUndo(); const c = C.newNode(n.type, props); S.project.nodes.push(c);
+    structureChanged(); select({ kind: 'node', id: c.id }); centerOn(c.id);
+    toast(`Created ${c.name}. Rename it and change what differs.`, 'ok');
+  }
   /* Suggest links: proposals come from SGCore.suggestLinks; nothing changes until "Add". */
-  function openSuggest() {
+  function openSuggest(opts) {
+    opts = opts || {};
     const byId = id => S.project.nodes.find(n => n.id === id);
     const rows = C.suggestLinks(S.project).map(x => Object.assign({ on: x.confidence === 'high' }, x));
     if (!rows.length) { toast('No suggestions: no skill names another skill that is not already linked.'); return; }
@@ -703,7 +720,7 @@
           : i === nHigh ? [h('div', { class: 'sec-h' }, 'Less sure (' + (rows.length - nHigh) + '), not selected')] : [];
         const cb = h('input', { type: 'checkbox' }); cb.checked = r.on;
         cb.addEventListener('change', () => { r.on = cb.checked; upd(); });
-        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, k); if (k === r.kind) o.selected = true; return o; }));
+        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, S.mode === 'guided' && PLAIN_SHORT[k] ? PLAIN_SHORT[k] + ' (' + k + ')' : k); if (k === r.kind) o.selected = true; return o; }));
         kind.addEventListener('change', () => { r.kind = kind.value; });
         const cond = h('input', { class: 'inp sm', value: r.condition, placeholder: 'condition (optional)', 'aria-label': 'Condition' });
         cond.addEventListener('change', () => { r.condition = cond.value; });
@@ -738,6 +755,7 @@
         }
         renderAll(); scheduleSave(); refreshIssues();
         toast(n + ' arrow' + (n === 1 ? '' : 's') + ' added' + (bad.length ? '; ' + bad.length + ' skipped (' + bad[0] + ')' : '') + '. Undo with Ctrl+Z.', bad.length ? '' : 'ok');
+        if (n && opts.layout) autoLayoutAll();
       } }] });
   }
   function autoLayoutAll() {
@@ -783,7 +801,8 @@
     tbEls.dry = mk('wide-only', 'Dry run', 'Trace what Claude would load for a request', toggleDry);
     tbEls.focus = mk('wide-only', 'Focus', 'Show only the selected node and its descendants', toggleFocus);
     tbEls.folders = wsMakeFolders(); tbEls.rootSel = wsMakeRootSel('wide-only');
-    tbEls.saved = h('span', { class: 'saved wide-only' });
+    tbEls.saved = h('button', { class: 'saved filestat wide-only', type: 'button', title: 'The graph is kept in this browser automatically. Click to save it to a file (or to the skill folders in the desktop app).', onclick: saveToFile });
+    setInterval(updateSaved, 30000);
     tbEls.cloud = h('button', { class: 'saved cloud wide-only local', type: 'button', disabled: true, onclick: () => SGCloud.retry() }, 'Local only');
     if (typeof SGCloud !== 'undefined') { const cs = SGCloud.status(); updateCloud(cs.status, cs.reason); }
     tbEls.meter = h('button', { class: 'meter wide-only', title: 'Skill listing budget', onclick: openBudget },
@@ -835,7 +854,20 @@
   function setMode(m) { S.mode = m; try { localStorage.setItem('sg:mode', m); } catch (e) { /* ignore */ } document.body.dataset.mode = m; renderAll(); if (S.libOpen) renderLib(); }
   function toggleAttach() { S.attach = !S.attach; try { localStorage.setItem('sg:attach', S.attach ? '1' : '0'); } catch (e) { /* ignore */ } renderAll(); requestAnimationFrame(fit); }
   function budgetPct() { return S.budget && S.budget.budgetChars ? Math.round(S.budget.listingChars / S.budget.budgetChars * 100) : 0; }
-  function updateSaved() { if (tbEls.saved) tbEls.saved.textContent = S.saveState === 'saved' ? 'Saved' : S.saveState === 'saving' ? 'Saving…' : 'Not saved'; }
+  // One save status: the browser copy (autosave) and the file copy (export or Save to disk); click = save a file.
+  function markFileSaved() { S.fileAt = Date.now(); S.fileDirty = false; updateSaved(); }
+  function agoText(t) { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+  function updateSaved() {
+    if (!tbEls.saved) return;
+    const b = S.saveState === 'saved' ? 'Browser ✓' : S.saveState === 'saving' ? 'Browser…' : 'Browser ✗';
+    const f = !S.fileAt ? 'File: not saved' : S.fileDirty ? 'File: changes not saved' : 'File: saved ' + agoText(S.fileAt);
+    tbEls.saved.textContent = b + ' · ' + f;
+    tbEls.saved.classList.toggle('pending', !S.fileAt || !!S.fileDirty);
+  }
+  function saveToFile() {
+    const disk = typeof wsUsable === 'function' && wsUsable() && S.project.nodes.some(n => n.origin);
+    if (disk && window.SGApp && SGApp.ws) SGApp.ws.openSaveDisk(); else exportJson();
+  }
   const CLOUD_LABEL = { ok: 'Cloud ✓', syncing: 'Cloud syncing…', local: 'Local only', error: 'Cloud error' };
   function updateCloud(st, reason) {
     if (!tbEls.cloud) return;
@@ -925,20 +957,30 @@
     throw last || new Error('not found');
   }
   // Opens a graph from a link; ask = false when the user asked for it in the page address (?graph=).
-  async function openGraphFrom(urls, label, ask) {
+  async function openGraphFrom(urls, label, ask, asCopy) {
     try {
       const r = await fetchGraph(urls);
       if (!r || !r.project) throw new Error('Nothing could be imported');
       if (ask && !(await confirmDlg('Open example', `Replace the current graph with "${label}" (${(r.project.nodes || []).length} nodes, ${(r.project.edges || []).length} arrows)? Undo brings the current one back.`, 'Open'))) return;
+      if (asCopy) { const pm = r.project.project || (r.project.project = {}); pm.name = (pm.name || label) + ' (my copy)'; pm.pluginName = (pm.pluginName || 'plugin') + '-copy'; }
       pushUndo(); replaceProject(r.project, true);
-      toast(`Opened "${label}". Undo restores the previous graph.`, 'ok');
+      if (!offerLinks(`Opened "${label}".`)) toast(`Opened "${label}". Undo restores the previous graph.`, 'ok');
     } catch (err) {
       console.error(err);
       toast('Could not open it here (' + (err && err.message || err) + '). Download the file and use File → Import.', { type: 'err', ms: 8000 });
     }
   }
   function exampleItems() {
-    return [{ header: 'Open example' }].concat(EXAMPLES.map(x => ({ label: x.name, onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true) })));
+    return [{ header: 'Open example' }].concat(...EXAMPLES.map(x => [
+      { label: x.name, onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true) },
+      { label: '   … as my own copy (a starting template)', onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true, true) }]));
+  }
+  // A graph with skills but no arrows: offer the obvious next step (Suggest links, then Auto-layout). Returns true if shown.
+  function offerLinks(prefix) {
+    const units = S.project.nodes.filter(n => isSkillLike(n) || n.type === 'agent').length;
+    if (units < 2 || S.project.edges.length) return false;
+    toast(`${prefix} No arrows yet between the ${units} skills.`, { ms: 12000, action: { label: 'Find links and lay out', fn: () => openSuggest({ layout: true }) } });
+    return true;
   }
   async function importFiles(files) {
     files = Array.from(files || []); if (!files.length) return;
@@ -949,7 +991,7 @@
       const ok = await confirmDlg('Import', h('div', null, `Replace the current project with the imported "${(r.project.project || {}).name || 'project'}" (${nn} nodes, ${(r.project.edges || []).length} edges)?`,
         r.warnings && r.warnings.length ? h('div', null, h('p', null, `${r.warnings.length} warning(s):`), h('ul', { class: 'warnlist' }, r.warnings.map(w => h('li', null, w)))) : null), 'Replace');
       if (!ok) return;
-      pushUndo(); replaceProject(r.project, true); toast('Imported. Undo restores the previous project.');
+      pushUndo(); replaceProject(r.project, true); if (!offerLinks('Imported.')) toast('Imported. Undo restores the previous project.');
     } catch (err) { console.error(err); toast('Import failed: ' + (err && err.message || err), 'err'); }
   }
   // Saves through the host downloads namespace (or <a download>) and maps host errors to toasts.
@@ -972,10 +1014,10 @@
     try {
       const errs = S.issues.filter(i => i.severity === 'error').length;
       const blob = await STORE.exportPluginZip(S.project);
-      await saveOut(blob, (P().pluginName || 'plugin') + '.zip', '', errs ? `Exported with ${errs} error(s) still open in Issues` : 'Plugin zip exported', errs ? '' : 'ok');
+      if (await saveOut(blob, (P().pluginName || 'plugin') + '.zip', '', errs ? `Exported with ${errs} error(s) still open in Issues` : 'Plugin zip exported', errs ? '' : 'ok')) markFileSaved();
     } catch (err) { console.error(err); toast('Export failed: ' + (err && err.message || err), 'err'); }
   }
-  function exportJson() { return saveOut(JSON.stringify(S.project, null, 2), 'skillgraph.json', 'application/json', 'skillgraph.json exported'); }
+  async function exportJson() { const ok = await saveOut(JSON.stringify(S.project, null, 2), 'skillgraph.json', 'application/json', 'skillgraph.json exported'); if (ok) markFileSaved(); return ok; }
   async function exportSkill() {
     const n = S.sel && S.sel.kind === 'node' ? node(S.sel.id) : null; if (!isSkillLike(n)) return;
     try { const blob = await STORE.exportSkillZip(S.project, n.id); await saveOut(blob, n.name + '.zip', '', `Exported ${n.name}.zip`); }
@@ -1061,6 +1103,7 @@
     const actions = h('div', { class: 'p-actions' },
       h('button', { class: 'btn sm', onclick: () => startConnect(n.id) }, 'Connect…'),
       h('button', { class: 'btn sm', onclick: () => (S.focus === n.id ? exitFocus() : enterFocus(n.id)) }, S.focus === n.id ? 'Exit focus' : 'Focus'),
+      h('button', { class: 'btn sm', title: 'A new node with the same text, sections and attachments, no arrows', onclick: () => duplicateNode(n.id) }, 'Duplicate'),
       h('button', { class: 'btn sm danger', onclick: deleteSel }, 'Delete'));
     const iss = nodeIssues(n.id);
     const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) =>

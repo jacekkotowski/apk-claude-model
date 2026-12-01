@@ -203,7 +203,7 @@
         replaceProject(np, true); msg = `New graph with ${np.nodes.length} nodes${saved ? ', arrows and layout from the saved skillgraph.json' : ''}.`;
       }
       wsRefreshRoots(); wsSyncSels();
-      toast(msg + ' Undo restores the previous graph.', { type: 'ok', ms: 5000 });
+      if (merge || !offerLinks(msg)) toast(msg + ' Undo restores the previous graph.', { type: 'ok', ms: 5000 });
     }
   }
   function wsFilterScan(res, sel) {
@@ -326,6 +326,7 @@
         rep.originUpdates.forEach(u => { const n = node(u.nodeId); if (n) { n.origin = u.origin; delete WS.assign[u.nodeId]; } });
         scheduleSave(); renderAll();
       }
+      if (rep.written.length && !rep.errors.length) markFileSaved();
       wsReport(m, rep, () => load());
     }
     load();

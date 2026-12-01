@@ -404,7 +404,7 @@ body.lib-open .zoomctl { left: 322px; }
 }
 .projname { flex: none; }
 .tab { padding: 7px 8px; }
-@media (max-width: 1560px) and (min-width: 900px) { #toolbar .saved, #toolbar .meter { display: none; } .projname .sub { display: none; } }
+@media (max-width: 1560px) and (min-width: 900px) { #toolbar .saved:not(.filestat), #toolbar .meter { display: none; } .projname .sub { display: none; } }
 
 /* ================= workspaces ================= */
 .cb.origin { max-width: 84px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; font-size: 9.5px; background: transparent; }
@@ -481,3 +481,6 @@ body.lib-open .zoomctl { left: 322px; }
 .selbox { position: absolute; border: 1.5px dashed var(--accent); background: var(--accent-soft); pointer-events: none; z-index: 8; }
 .bulkrow { display: flex; gap: 6px; align-items: center; }
 .bulkrow .inp, .bulkrow .sel { flex: 1; min-width: 0; }
+.saved.filestat { background: none; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: 11px; color: var(--muted); padding: 3px 6px; cursor: pointer; }
+.saved.filestat:hover { border-color: var(--border); background: var(--surface2); }
+.saved.filestat.pending { color: var(--warn); }
