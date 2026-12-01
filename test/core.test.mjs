@@ -711,3 +711,17 @@ test('suggestLinks: "topic: `skill`" routing lines are OPTIONAL, "the X rule" re
   assert.equal(s.find((x) => x.toName === 'film-body').kind, 'OPTIONAL');
   assert.equal(s.find((x) => x.toName === 'film-ship').kind, 'OPTIONAL');
 });
+
+test('autoLayout: sources sit just before their target; separate groups stacked; unlinked block last', () => {
+  const p = C.newProject({});
+  const mk = (name) => { const n = C.newNode('skill', { name }); p.nodes.push(n); return n; };
+  const a = mk('aa-a'), b = mk('aa-b'), c = mk('aa-c'), d = mk('aa-d'), e = mk('bb-e'), f = mk('bb-f'), z = mk('zz-z');
+  C.addEdge(p, a.id, b.id); C.addEdge(p, b.id, c.id); C.addEdge(p, d.id, c.id); C.addEdge(p, e.id, f.id);
+  C.autoLayout(p);
+  assert.equal(overlaps(p.nodes), null);
+  assert.ok(a.x < b.x && b.x < c.x);
+  assert.equal(d.x, b.x, 'd is pulled right next to its target c');
+  const g1 = Math.max(a.y, b.y, c.y, d.y);
+  assert.ok(e.y > g1 && f.y > g1, 'the smaller group is below the larger one');
+  assert.ok(z.y > Math.max(e.y, f.y), 'unlinked nodes come last');
+});

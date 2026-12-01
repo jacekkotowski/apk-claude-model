@@ -2134,40 +2134,91 @@ body.lib-open .zoomctl { left: 322px; }
         if (indeg.get(v) === 0) q.push(v);
       }
     }
-    // 3. dummy nodes for long edges, then barycenter sweeps
-    const L = connected.length ? Math.max(...connected.map((id) => layer.get(id))) + 1 : 0;
-    const layers = Array.from({ length: L }, () => []);
-    const up = new Map(), down = new Map(), pos = new Map();
-    const link = (a, b) => { if (!down.has(a)) down.set(a, []); if (!up.has(b)) up.set(b, []); down.get(a).push(b); up.get(b).push(a); };
-    for (const id of connected.slice().sort((a, b) => disc.get(a) - disc.get(b))) layers[layer.get(id)].push(id);
-    let dummyN = 0;
-    for (const [u, vs] of dag) for (const v of vs) {
-      let prev = u;
-      for (let l = layer.get(u) + 1; l < layer.get(v); l++) { const d = '\u0000d' + dummyN++; layers[l].push(d); disc.set(d, disc.get(u) + 0.5); link(prev, d); prev = d; }
-      link(prev, v);
+    // 2b. pull sources right: a node nothing points to sits just before its nearest target, not in column 0
+    const topo = connected.slice().sort((a, b) => layer.get(a) - layer.get(b));
+    const hasPred = new Set(); for (const vs of dag.values()) for (const v of vs) hasPred.add(v);
+    for (const id of topo.slice().reverse()) {
+      if (hasPred.has(id) || !dag.get(id).size) continue;
+      layer.set(id, Math.min(...Array.from(dag.get(id), (v) => layer.get(v))) - 1);
     }
-    for (const ly of layers) { ly.sort((a, b) => disc.get(a) - disc.get(b)); ly.forEach((id, i) => pos.set(id, i)); }
-    const sweep = (ly, nb) => {
-      const bary = new Map(ly.map((id) => { const ns = nb.get(id) || []; return [id, ns.length ? ns.reduce((s, x) => s + pos.get(x), 0) / ns.length : pos.get(id)]; }));
-      ly.sort((a, b) => bary.get(a) - bary.get(b) || pos.get(a) - pos.get(b));
-      ly.forEach((id, i) => pos.set(id, i));
-    };
-    for (let s = 0; s < 4; s++) {
-      if (s % 2 === 0) for (let l = 1; l < L; l++) sweep(layers[l], up);
-      else for (let l = L - 2; l >= 0; l--) sweep(layers[l], down);
+
+    // 3. weakly connected groups, each laid out on its own and stacked top to bottom (largest first)
+    const comp = new Map();
+    const adj = new Map(connected.map((id) => [id, []]));
+    for (const [u, vs] of dag) for (const v of vs) { adj.get(u).push(v); adj.get(v).push(u); }
+    const groups = [];
+    for (const id of connected.slice().sort((a, b) => disc.get(a) - disc.get(b))) {
+      if (comp.has(id)) continue;
+      const g = [id]; comp.set(id, groups.length);
+      for (let i = 0; i < g.length; i++) for (const w of adj.get(g[i])) if (!comp.has(w)) { comp.set(w, groups.length); g.push(w); }
+      groups.push(g);
     }
-    // 4. coordinates (real nodes only, each column centred)
-    const real = layers.map((ly) => ly.filter((id) => ix.byId.has(id)));
-    const maxRows = real.reduce((m, ly) => Math.max(m, ly.length), 0);
-    real.forEach((ly, l) => ly.forEach((id, k) => {
-      const n = ix.byId.get(id);
-      n.x = snap(x0 + l * COL_W);
-      n.y = snap(y0 + (k + (maxRows - ly.length) / 2) * ROW_H);
-    }));
-    // 5. isolated nodes in a grid below
-    const cols = Math.max(4, L);
-    const gy = y0 + (connected.length ? maxRows * ROW_H + ROW_H / 2 : 0);
-    isolated.forEach((n, i) => { n.x = snap(x0 + (i % cols) * COL_W); n.y = snap(gy + Math.floor(i / cols) * ROW_H); });
+    groups.sort((a, b) => b.length - a.length);
+
+    const LCOL = COL_W + 40, LROW = ROW_H + 30, CARD_H = 84, GROUP_GAP = 90;
+    let yTop = y0;
+    let maxL = 0;
+    for (const g of groups) {
+      const inG = new Set(g);
+      const lmin = Math.min(...g.map((id) => layer.get(id)));
+      const L = Math.max(...g.map((id) => layer.get(id))) - lmin + 1;
+      maxL = Math.max(maxL, L);
+      const lay = (id) => layer.get(id) - lmin;
+      // dummy nodes for long edges, then barycenter sweeps
+      const layers = Array.from({ length: L }, () => []);
+      const up = new Map(), down = new Map(), pos = new Map(), lvl = new Map();
+      const link = (a, b) => { if (!down.has(a)) down.set(a, []); if (!up.has(b)) up.set(b, []); down.get(a).push(b); up.get(b).push(a); };
+      for (const id of g) { layers[lay(id)].push(id); lvl.set(id, lay(id)); }
+      let dummyN = 0;
+      for (const u of g) for (const v of dag.get(u)) {
+        if (!inG.has(v)) continue;
+        let prev = u;
+        for (let l = lay(u) + 1; l < lay(v); l++) { const d = '\u0000d' + comp.get(u) + '_' + dummyN++; layers[l].push(d); lvl.set(d, l); disc.set(d, disc.get(u) + 0.5); link(prev, d); prev = d; }
+        link(prev, v);
+      }
+      for (const ly of layers) { ly.sort((a, b) => disc.get(a) - disc.get(b)); ly.forEach((id, i) => pos.set(id, i)); }
+      const sweep = (ly, nb) => {
+        const bary = new Map(ly.map((id) => { const ns = nb.get(id) || []; return [id, ns.length ? ns.reduce((s, x) => s + pos.get(x), 0) / ns.length : pos.get(id)]; }));
+        ly.sort((a, b) => bary.get(a) - bary.get(b) || pos.get(a) - pos.get(b));
+        ly.forEach((id, i) => pos.set(id, i));
+      };
+      for (let s = 0; s < 8; s++) {
+        if (s % 2 === 0) for (let l = 1; l < L; l++) sweep(layers[l], up);
+        else for (let l = L - 2; l >= 0; l--) sweep(layers[l], down);
+      }
+      // 4. vertical positions: each node moves toward the mean of its neighbours, keeping order and spacing
+      const isReal = (id) => ix.byId.has(id);
+      const gap = (a, b) => (isReal(a) && isReal(b) ? LROW : isReal(a) || isReal(b) ? (LROW + 36) / 2 : 36);
+      const y = new Map();
+      for (const ly of layers) { let acc = 0; ly.forEach((id, i) => { if (i) acc += gap(ly[i - 1], id); y.set(id, acc); }); }
+      const place = (ly, nb) => {
+        if (!ly.length) return;
+        const want = ly.map((id) => { const ns = (nb.get(id) || []); return ns.length ? ns.reduce((s, x) => s + y.get(x), 0) / ns.length : y.get(id); });
+        const a = want.slice(), b = want.slice();
+        for (let i = 1; i < ly.length; i++) a[i] = Math.max(want[i], a[i - 1] + gap(ly[i - 1], ly[i]));
+        for (let i = ly.length - 2; i >= 0; i--) b[i] = Math.min(want[i], b[i + 1] - gap(ly[i], ly[i + 1]));
+        const m = a.map((v, i) => (v + b[i]) / 2);
+        for (let i = 1; i < ly.length; i++) m[i] = Math.max(m[i], m[i - 1] + gap(ly[i - 1], ly[i]));
+        ly.forEach((id, i) => y.set(id, m[i]));
+      };
+      for (let it = 0; it < 10; it++) {
+        if (it % 2 === 0) for (let l = 1; l < L; l++) place(layers[l], up);
+        else for (let l = L - 2; l >= 0; l--) place(layers[l], down);
+      }
+      const realIds = g;
+      const ymin = Math.min(...realIds.map((id) => y.get(id)));
+      const ymax = Math.max(...realIds.map((id) => y.get(id)));
+      for (const id of realIds) {
+        const n = ix.byId.get(id);
+        n.x = snap(x0 + lay(id) * LCOL);
+        n.y = snap(yTop + y.get(id) - ymin);
+      }
+      yTop += ymax - ymin + CARD_H + GROUP_GAP;
+    }
+    // 5. nodes without any link: their own block below the flow
+    const cols = Math.max(4, Math.min(6, maxL || 4));
+    const gy = connected.length ? yTop + ROW_H / 2 : y0;
+    isolated.forEach((n, i) => { n.x = snap(x0 + (i % cols) * LCOL); n.y = snap(gy + Math.floor(i / cols) * LROW); });
     return project;
   }
 
