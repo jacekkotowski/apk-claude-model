@@ -5,9 +5,13 @@
 ### A. The app (what you use every day)
 | Where | How | What works |
 |---|---|---|
-| Windows (recommended) | Install the **Claude desktop app** → open https://claude.ai/artifact/4uUhiYgVK787UvRFsJqkey in it → **File → Install as Windows app** → approve the **full-access** prompt | Everything, including **Folders** (scan disk, save back with diff + `.bak` backups) |
-| Android / any browser | Open the same link in Chrome while signed in to claude.ai | Everything except disk folders; cloud sync keeps it identical to Windows |
-| Offline | Open `dist/index.html` from this repo in Chrome/Edge | Editing, import/export zip; no cloud, no disk folders |
+| **Any computer, nothing to install** | Open https://jacekkotowski.github.io/apk-claude-model/ in Chrome or Edge (examples: add `?example=dp` or `?example=film`; walkthrough: [docs/DEMO.md](docs/DEMO.md)) | Everything except disk folders: open, edit, comment (Notes), Suggest links, Health, export `skillgraph.json` / plugin `.zip`; work is kept in the browser |
+| Offline (no internet, e.g. a locked-down PC) | Download [`dist/index.html`](dist/index.html) (and an example `.json` from `examples/`), double-click it, **File → Import** | Same as above |
+| Windows with disk folders | Install the **Claude desktop app** → open the app's claude.ai artifact link in it → **File → Install as Windows app** → approve the **full-access** prompt | Everything, including **Folders** (scan skill folders, save back with diff + `.bak` backups) |
+| Phone / tablet | The public link above in Chrome | Everything except disk folders (touch) |
+
+The claude.ai artifact (https://claude.ai/artifact/4uUhiYgVK787UvRFsJqkey) is the owner's copy with cloud sync
+between devices; others use the public link, or publish their own copy of `dist/index.html` as an artifact.
 
 Full-access is asked once (and again when a newer version is published). Decline it and the app still
 works — only the Folders button stays hidden.
@@ -16,8 +20,8 @@ works — only the Folders button stays hidden.
 ```
 winget install OpenJS.NodeJS.LTS Git.Git Python.Python.3.12
 npm install -g @anthropic-ai/claude-code
-git clone https://github.com/jacekkotowski/apk-claude-model C:\Users\jacek\code\apk-claude-model
-cd C:\Users\jacek\code\apk-claude-model
+git clone https://github.com/jacekkotowski/apk-claude-model
+cd apk-claude-model
 claude          # then say: start
 ```
 CLAUDE.md is read automatically.
