@@ -964,8 +964,8 @@
   const tabsFor = n => {
     if (!n) return [['meta', 'Meta']];
     const out = guided() ? 'Preview' : 'Output';
-    if (isSkillLike(n)) return [['meta', 'Meta'], ['body', 'Sections'], ['files', 'Files'], ['evals', 'Evals'], ['output', out], ['issues', 'Issues']];
-    if (n.type === 'agent') return [['meta', 'Meta'], ['body', 'Sections'], ['output', out], ['issues', 'Issues']];
+    if (isSkillLike(n)) return [['meta', 'Meta'], ['body', 'Sections'], ['files', 'Files'], ['evals', 'Evals'], ['claude', 'How Claude sees it'], ['output', out], ['issues', 'Issues']];
+    if (n.type === 'agent') return [['meta', 'Meta'], ['body', 'Sections'], ['claude', 'How Claude sees it'], ['output', out], ['issues', 'Issues']];
     return [['meta', 'Meta'], ['issues', 'Issues']];
   };
   function updateTabCounts() {
@@ -1003,7 +1003,7 @@
         id === 'issues' ? h('span', { class: 'cnt' + (iss.some(i => i.severity === 'error') ? ' e' : iss.some(i => i.severity === 'warn') ? ' w' : ''), hidden: !iss.length }, iss.length) : null)));
     let body;
     try {
-      body = S.tab === 'body' ? tabSections(n) : S.tab === 'files' ? tabFiles(n) : S.tab === 'evals' ? tabEvals(n) : S.tab === 'output' ? tabOutput(n) : S.tab === 'issues' ? tabIssues(n) : tabMeta(n);
+      body = S.tab === 'body' ? tabSections(n) : S.tab === 'files' ? tabFiles(n) : S.tab === 'evals' ? tabEvals(n) : S.tab === 'output' ? tabOutput(n) : S.tab === 'issues' ? tabIssues(n) : S.tab === 'claude' ? tabClaude(n) : tabMeta(n);
     } catch (err) { console.error(err); body = h('div', { class: 'empty-state' }, 'This tab failed to render: ' + err.message); }
     const pb = h('div', { class: 'p-body' }, body);
     pb.addEventListener('focusout', () => { S.pending = null; });
@@ -1194,6 +1194,47 @@
     return h('div', { class: 'iss ' + i.severity },
       h('div', { class: 'im', onclick: () => goTo(i) }, h('div', { class: 'ic' }, i.code), h('div', { class: 'it' }, i.message), !o.hideWhere && where ? h('div', { class: 'in' }, where) : null),
       i.fix ? h('button', { class: 'btn sm', onclick: () => applyIssueFix(i) }, i.fix.label || 'Fix') : null);
+  }
+  // How Claude sees it: the skill-list line Claude reads to choose, whether it reads as a clear trigger,
+  // what loads with it (SGCore.dryRun), and skills it could be confused with (SGCore.health).
+  function tabClaude(n) {
+    const box = h('div');
+    const cc = (n.target || (S.project.project || {}).defaultTarget) === 'claude-code';
+    const desc = String(n.description || '').trim(), when = String(n.whenToUse || '').trim();
+    const listed = cc ? desc + (when ? ' ' + when : '') : desc + (when ? ' Use when: ' + when : '');
+    const cap = cc ? 1536 : 1024;
+    const hidden = cc && n.cc && n.cc.disableModelInvocation === true;
+    box.append(h('div', { class: 'sec-h' }, 'The line Claude reads to decide'),
+      h('p', { class: 'hintx' }, n.type === 'agent' ? 'Claude reads this description to decide when to hand work to this agent.'
+        : 'Every session starts with a list of skills: name and description only. Claude opens a skill\'s full text only when this line matches the request.'),
+      h('div', { class: 'preview' }, hidden ? '(not listed: model invocation is turned off; only /' + n.name + ' runs it)' : n.name + ': ' + (listed.length > cap ? listed.slice(0, cap) + ' …[cut]' : listed || '(no description: Claude cannot choose it)')));
+    const tips = [];
+    if (!desc) tips.push(['bad', 'No description. Claude will never pick it on its own.']);
+    else {
+      tips.push(listed.length > cap ? ['bad', `Too long: ${listed.length} characters, Claude sees the first ${cap}.`] : ['ok', `${listed.length} of ${cap} characters.`]);
+      tips.push(/\b(use (it )?when|use for|use after|use before|when (the user|he|she|they|asked|you)|load (before|when)|trigger)/i.test(listed) ? ['ok', 'Says when to use it.'] : ['bad', 'Does not say when to use it. Add "Use when …" with the words people actually type.']);
+      tips.push(desc.length < 40 ? ['bad', 'Very short: say what it does and what it produces.'] : ['ok', 'Says what it does.']);
+      if (/^(this skill|a skill|skill (to|for))/i.test(desc)) tips.push(['bad', 'Starts with "This skill…": start with the action instead.']);
+    }
+    box.append(h('div', { class: 'sec-h' }, 'Will Claude pick it?'), h('ul', { class: 'ctips' }, tips.map(([k, t]) => h('li', { class: k }, t))));
+    try {
+      const hl = C.health(S.project);
+      const alike = hl.similar.filter(s => s.a === n.id || s.b === n.id).map(s => node(s.a === n.id ? s.b : s.a)).filter(Boolean);
+      if (alike.length) box.append(h('div', { class: 'sec-h' }, 'Could be confused with'),
+        h('p', { class: 'hintx' }, 'These descriptions share most of their words. Make each one say what only it does.'),
+        h('div', { class: 'flist' }, alike.map(m => h('button', { class: 'fchip', onclick: () => { select({ kind: 'node', id: m.id }); centerOn(m.id); } }, m.name))));
+    } catch (e) { console.error(e); }
+    try {
+      const dr = C.dryRun(S.project, n.id);
+      const KIND = { REQUIRED: 'always uses', OPTIONAL: 'sometimes uses', NEXT: 'then goes to', DELEGATE: 'hands work to', FORK: 'runs in', PARALLEL: 'fans out to', WORKER: 'each item runs', PRELOAD: 'preloads', TOOL: 'uses tool' };
+      box.append(h('div', { class: 'sec-h' }, 'When it runs'),
+        h('p', { class: 'hintx' }, `About ${dr.totals.mainContext.toLocaleString()} tokens in the main conversation (skill list included), ${dr.totals.skillsLoaded} skill(s) loaded.`),
+        h('ol', { class: 'csteps' }, dr.steps.slice(0, 20).map(s => { const m = node(s.nodeId); return h('li', null, h('span', { class: 'mono' }, m ? m.name : '?'),
+          s.viaKind ? h('span', { class: 'hintx' }, ' · ' + (KIND[s.viaKind] || s.viaKind) + (s.condition ? ', ' + s.condition : '')) : h('span', { class: 'hintx' }, ' · start'),
+          h('span', { class: 'hintx' }, ' · ~' + s.tokens.body.toLocaleString() + ' tok')); })),
+        dr.warnings.length ? h('div', { class: 'dwarn' }, dr.warnings.join(' ')) : null);
+    } catch (e) { console.error(e); }
+    return box;
   }
   function tabIssues(n) {
     const iss = nodeIssues(n.id);
