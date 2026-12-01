@@ -337,3 +337,35 @@ test('merge into a graph that already has the skill refreshes its disk shape (no
   assert.deepEqual(rep.kept, ['foo-bar']);
   assert.equal(C.compileProject(p)['skills/foo-bar/SKILL.md'], src);
 });
+
+test('graph file: save writes <home root>/.claude/skillgraph.json; a new graph from a rescan gets arrows and positions back', async () => {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'sgwg-'));
+  try {
+    const R = fwd(path.join(tmp, 'film'));
+    await put(`${R}/.claude/skills/film-a/SKILL.md`, skill('film-a'));
+    await put(`${R}/.claude/skills/film-b/SKILL.md`, skill('film-b'));
+    await W.init({ desktop: { fs: fakeFs, os: { platform: async () => 'linux', homedir: async () => tmp }, permissions: { state: async () => 'granted' } }, storage: mem() });
+    const p = C.newProject({ name: 'F', pluginName: 'ff' });
+    const r = W.addRoot(p, { label: 'film', path: R }).root;
+    W.mergeIntoProject(p, await W.scan([r]));
+    const a = p.nodes.find((n) => n.name === 'film-a'), b = p.nodes.find((n) => n.name === 'film-b');
+    C.addEdge(p, a.id, b.id, 'NEXT'); a.x = 777; a.y = 333;
+    const pl = await W.plan(p, { roots: [r] });
+    const g = pl.find((i) => i.kind === 'graph');
+    assert.equal(g.files[0].abs, `${R}/.claude/skillgraph.json`);
+    assert.equal(g.status, 'new');
+    const rep = await W.apply(pl, { roots: [r], project: p });
+    assert.equal(rep.errors.length, 0);
+    const saved = JSON.parse(await fsp.readFile(`${R}/.claude/skillgraph.json`, 'utf8'));
+    assert.equal(saved.project.workspace, undefined, 'folder paths are not written');
+    assert.equal((await W.plan(p, { roots: [r] })).find((i) => i.kind === 'graph').status, 'unchanged');
+    const s = await W.scan([r]);
+    assert.ok(s.files['skillgraph.json']);
+    assert.equal(s.items.filter((i) => i.kind === 'skill').length, 2, 'the graph file is not a skill');
+    const np = C.newProject({});
+    W.mergeIntoProject(np, s, {});
+    const a2 = np.nodes.find((n) => n.name === 'film-a'), b2 = np.nodes.find((n) => n.name === 'film-b');
+    assert.ok(np.edges.some((e) => e.from === a2.id && e.to === b2.id && e.kind === 'NEXT'));
+    assert.equal(a2.x, 777); assert.equal(a2.y, 333);
+  } finally { await fsp.rm(tmp, { recursive: true, force: true }); }
+});

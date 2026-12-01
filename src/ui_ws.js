@@ -197,8 +197,10 @@
         S.sel = null; S.panel = null; computeFocus(); renderAll(); fit(); scheduleSave(); refreshIssues();
         msg = `Added ${rep.added.length}${rep.updated.length ? ', updated ' + rep.updated.length : ''}${rep.originSet.length ? ', linked ' + rep.originSet.length + ' to folders' : ''}${rep.edges ? ', ' + rep.edges + ' links' : ''}.`;
       } else {
-        const np = C.newProject(P()); SGWorkspace.mergeIntoProject(np, sub, {}); relayout(np);
-        replaceProject(np, true); msg = `New graph with ${np.nodes.length} nodes.`;
+        const np = C.newProject(P()); SGWorkspace.mergeIntoProject(np, sub, {});
+        const saved = !!sub.files['skillgraph.json'];
+        if (!saved) relayout(np);
+        replaceProject(np, true); msg = `New graph with ${np.nodes.length} nodes${saved ? ', arrows and layout from the saved skillgraph.json' : ''}.`;
       }
       wsRefreshRoots(); wsSyncSels();
       toast(msg + ' Undo restores the previous graph.', { type: 'ok', ms: 5000 });
@@ -217,6 +219,9 @@
       } else if ((m = /^skills\/([^/]+)\//.exec(k))) { if (sel.has('skill:' + m[1])) files[k] = res.files[k]; }
       else if ((m = /^agents\/(.+)\.md$/.exec(k))) { if (sel.has('agent:' + m[1])) files[k] = res.files[k]; }
     }
+    // the saved graph only applies when everything it describes is imported
+    const all = res.items.filter(i => i.status !== 'duplicate').every(i => sel.has((i.kind === 'mcp' ? 'mcp' : i.kind) + ':' + i.name));
+    if (res.files['skillgraph.json'] && all) files['skillgraph.json'] = res.files['skillgraph.json'];
     return Object.assign({}, res, { files });
   }
 

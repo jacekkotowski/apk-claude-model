@@ -34,6 +34,7 @@
   const SKIP_DIRS = new Set(['node_modules', '.git', 'renv', '.rproj.user', 'packrat', 'build', 'dist', 'out', 'target', '__pycache__',
     '.venv', 'venv', '.tox', '.idea', '.vscode', '.next', '.cache', '$recycle.bin', 'system volume information']);
   const BAK_RE = /\.bak-\d{8}-\d{6}(-\d+)?$/;
+  const GRAPH_REL = '.claude/skillgraph.json'; // the graph file, saved next to the project's skills
 
   let injected = null;      // {desktop, storage} for tests / explicit wiring
   let desk = undefined;     // cached desktop namespace (null = absent)
@@ -433,6 +434,16 @@
     }
     if (Object.keys(servers).length) res.files['.mcp.json'] = JSON.stringify({ mcpServers: servers }, null, 2) + '\n';
 
+    // the saved graph (arrows, positions, notes) of the first root that has one
+    for (const r of rs) {
+      if (!r.abs || res.graphFile) continue;
+      const abs = safeJoin(r.abs, GRAPH_REL);
+      if (!abs || !(await fs.exists(abs))) continue;
+      const rd = await readText(fs, abs);
+      if (rd.text == null) continue;
+      try { JSON.parse(rd.text); res.files['skillgraph.json'] = rd.text; res.graphFile = { rootId: r.id, abs }; } catch (e) { res.flags.push({ type: 'skipped-file', rootId: r.id, path: abs, reason: 'invalid-json', message: 'skillgraph.json: invalid JSON' }); }
+    }
+
     res.stats.ms = Date.now() - t0;
     tk.done({ finished: true });
     return res;
@@ -458,6 +469,7 @@
     const ids = new Set(project.nodes.map((n) => n.id));
     const map = new Map(); // imported id → project node
     const maxY = project.nodes.reduce((m, n) => Math.max(m, n.y || 0), 0);
+    const keepPos = !project.nodes.length && !!scanRes.files['skillgraph.json']; // a saved graph restores its layout
     let placed = 0;
     for (const n of imp.project.nodes) {
       if (n.type === 'parallel') continue;
@@ -482,7 +494,8 @@
       if (ids.has(node.id)) node.id = C.uid('n');
       ids.add(node.id);
       if (origin) node.origin = origin;
-      node.x = (placed % 4) * 340; node.y = maxY + 220 + 110 * Math.floor(placed / 4); placed++;
+      if (!keepPos) { node.x = (placed % 4) * 340; node.y = maxY + 220 + 110 * Math.floor(placed / 4); }
+      placed++;
       project.nodes.push(node);
       map.set(n.id, node);
       rep.added.push(n.name || n.server);
@@ -631,8 +644,34 @@
       out.push(item);
       tk.stats.planned++;
     }
+    // The graph itself goes to <home root>/.claude/skillgraph.json, home = the root holding most of its skills.
+    const g = await graphItem(fs, project, compiled, byId);
+    if (g) out.push(g);
     tk.done({ finished: true });
     return out;
+  }
+  function graphText(compiled) {
+    const j = JSON.parse(compiled['skillgraph.json']);
+    if (j.project) delete j.project.workspace; // folder paths are per device
+    return JSON.stringify(j, null, 2) + '\n';
+  }
+  async function graphItem(fs, project, compiled, byId) {
+    const count = new Map();
+    for (const n of project.nodes || []) if (n.origin && byId.has(String(n.origin.rootId))) count.set(String(n.origin.rootId), (count.get(String(n.origin.rootId)) || 0) + 1);
+    if (!count.size) return null;
+    const homeId = Array.from(count).sort((a, b) => b[1] - a[1])[0][0];
+    const r = byId.get(homeId);
+    const abs = r && r.abs ? safeJoin(r.abs, GRAPH_REL) : null;
+    if (!abs) return null;
+    const text = graphText(compiled);
+    const entry = { rel: 'skillgraph.json', abs, status: 'new', diff: '', text, diskHash: '' };
+    if (await fs.exists(abs)) {
+      const rd = await readText(fs, abs);
+      if (rd.text == null) entry.status = 'unreadable';
+      else { entry.diskHash = hash(rd.text); entry.status = rd.text === lf(text) ? 'unchanged' : 'changed'; if (entry.status === 'changed') entry.diff = diffLines(rd.text, text, 'skillgraph.json'); }
+    } else entry.diff = diffLines('', text, 'skillgraph.json');
+    return { nodeId: '__graph__', name: 'skillgraph.json (arrows, positions)', kind: 'graph', path: abs, rootId: homeId,
+      status: entry.status === 'unreadable' ? 'unchanged' : entry.status, diff: entry.diff, files: [entry], orphans: [] };
   }
 
   // ───────────────────────────── apply ─────────────────────────────
@@ -725,7 +764,7 @@
     const pl = await plan(cloudProject, { roots: getRoots(cloudProject) });
     res.available = !!pl.available;
     res.plan = pl;
-    res.items = pl.filter((i) => i.status === 'new' || i.status === 'changed');
+    res.items = pl.filter((i) => i.kind !== 'graph' && (i.status === 'new' || i.status === 'changed'));
     res.count = res.items.length;
     return res;
   }
