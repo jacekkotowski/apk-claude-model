@@ -756,3 +756,40 @@ test('applyToMany sets domain, tier, status, target on many nodes; skips what a 
   assert.deepEqual(C.applyToMany(p, [a.id], { status: 'nonsense' }), []);
   assert.deepEqual(C.applyToMany(p, [a.id], { domain: 'dp' }), [], 'no change when already set');
 });
+
+test('hooks as nodes: compile to hooks/hooks.json, GUARDS is editorial, round trip with and without skillgraph.json', () => {
+  const p = C.newProject({ name: 'H', pluginName: 'hh' });
+  const s = C.newNode('skill', { name: 'hh-build', description: 'Build the thing when asked to build it.', body: 'Do it.' });
+  const h1 = C.newNode('hook', { name: 'lint-bash', event: 'PreToolUse', matcher: 'Bash', command: 'python lint.py', timeout: 30 });
+  const h2 = C.newNode('hook', { name: 'log-edit', event: 'PostToolUse', matcher: 'Edit|Write', command: 'python log.py' });
+  const h3 = C.newNode('hook', { name: 'start', event: 'SessionStart', command: 'python hello.py' });
+  const h4 = C.newNode('hook', { name: 'empty', event: 'Stop', command: '' });
+  p.nodes.push(s, h1, h2, h3, h4);
+  assert.deepEqual(C.allowedKinds(h1, s), ['GUARDS']);
+  assert.deepEqual(C.allowedKinds(s, h1), []);
+  assert.ok(C.addEdge(p, h1.id, s.id).edge);
+  const a = C.compileProject(p);
+  const hj = JSON.parse(a['hooks/hooks.json']);
+  assert.deepEqual(Object.keys(hj.hooks), ['PreToolUse', 'PostToolUse', 'SessionStart']);
+  assert.deepEqual(hj.hooks.PreToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'python lint.py', timeout: 30 }] }]);
+  assert.deepEqual(hj.hooks.SessionStart, [{ hooks: [{ type: 'command', command: 'python hello.py' }] }]);
+  assert.ok(!/GUARDS|lint-bash/.test(a['skills/hh-build/SKILL.md']), 'the hook arrow writes nothing into the skill');
+  // with skillgraph.json: byte-identical
+  const r1 = C.importFiles(a);
+  assert.deepEqual(r1.warnings, []);
+  assert.deepEqual(C.compileProject(r1.project), a);
+  // without skillgraph.json: hooks.json is rebuilt identically
+  const noJson = Object.fromEntries(Object.entries(a).filter(([k]) => k !== 'skillgraph.json' && k !== 'skillgraph.canvas'));
+  const r2 = C.importFiles(noJson);
+  const b = C.compileProject(r2.project);
+  assert.equal(b['hooks/hooks.json'], a['hooks/hooks.json']);
+  assert.equal(r2.project.nodes.filter((n) => n.type === 'hook').length, 3);
+  assert.deepEqual(C.compileProject(C.importFiles(b).project), b);
+  // a changed hooks.json wins over skillgraph.json, keeping positions
+  const edited = Object.assign({}, a, { 'hooks/hooks.json': a['hooks/hooks.json'].replace('python lint.py', 'python lint2.py') });
+  const r3 = C.importFiles(edited);
+  assert.ok(r3.warnings.some((w) => /hooks\.json differs/.test(w)));
+  const nh = r3.project.nodes.find((n) => n.command === 'python lint2.py');
+  assert.equal(nh.id, h1.id);
+  assert.ok(r3.project.edges.some((e) => e.from === h1.id && e.kind === 'GUARDS'));
+});

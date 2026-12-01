@@ -29,8 +29,8 @@
   };
   const SHORT0 = { REQUIRED: 'REQ', OPTIONAL: 'OPT', NEXT: 'NEXT', PARALLEL: 'PAR', WORKER: 'WORK', DELEGATE: 'DEL', FORK: 'FORK', PRELOAD: 'PRE', TOOL: 'TOOL', CREATES: 'NEW' };
   const shortOf = k => KS(k).short || KS(k).tag || SHORT0[k] || k;
-  const TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel'];
-  const TYPE_HINT = { router: 'Entry point, tier 0', skill: 'Workflow or sub-skill', ref: 'Leaf reference material', meta: 'Skill that creates skills', agent: 'Subagent definition', connector: 'MCP server and tools', parallel: 'Fan-out lane of workers' };
+  const TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel', 'hook'];
+  const TYPE_HINT = { router: 'Entry point, tier 0', skill: 'Workflow or sub-skill', ref: 'Leaf reference material', meta: 'Skill that creates skills', agent: 'Subagent definition', connector: 'MCP server and tools', parallel: 'Fan-out lane of workers', hook: 'Command run on a Claude Code event' };
   const KINDS_ALL = Object.keys(KIND_FB);
   const KIND_HELP = {
     REQUIRED: 'Source must invoke target as part of its workflow.', OPTIONAL: 'Source may invoke target when relevant.',
@@ -301,6 +301,7 @@
   function cardDesc(n) {
     if (n.type === 'parallel') return `per ${n.per || 'item'} · max ${n.maxConcurrent || 5} · join ${n.join || 'all'}`;
     if (n.type === 'connector') return `${n.server || '(no server)'} · ${(n.tools || []).length} tool${(n.tools || []).length === 1 ? '' : 's'}`;
+    if (n.type === 'hook') return `${n.event || '?'}${n.matcher ? ' · ' + n.matcher : ''} · ${n.command || '(no command)'}`;
     return n.description || (n.type === 'agent' && n.tools ? 'tools: ' + n.tools : '');
   }
   function fillCard(el, n) {
@@ -1131,6 +1132,13 @@
         selectField(n, 'join', 'Join', [['all', 'all - wait for all'], ['first', 'first - first success'], ['none', 'none - fire and forget']], ids)));
       box.append(textField(n, 'joinAction', 'After joining', ids, { ph: 'e.g. report failures in one table' }));
       box.append(textField(n, 'failurePolicy', 'If a worker fails', ids, { multi: true, rows: 2, ph: 'Retry once, then report the item as failed', hl: 'failure' }));
+    } else if (n.type === 'hook') {
+      box.append(h('p', { class: 'hintx' }, 'A hook is a command Claude Code runs on an event (before a tool, after an edit, at session start…). Saved to hooks/hooks.json in the plugin. An arrow from the hook to a skill or agent only documents what it guards.'));
+      box.append(selectField(n, 'event', 'When', C.HOOK_EVENTS.map(e => [e, e]), ids));
+      box.append(textField(n, 'matcher', 'Which tools (matcher)', ids, { mono: true, ph: 'Bash   or   Edit|Write   (empty = all)', hint: 'Only for tool events (PreToolUse, PostToolUse).' }));
+      box.append(textField(n, 'command', 'Command', ids, { mono: true, ph: 'python "${CLAUDE_PLUGIN_ROOT}/hooks/check.py"' }));
+      box.append(textField(n, 'timeout', 'Timeout (seconds, 0 = default)', ids, { number: true }));
+      box.append(textField(n, 'description', 'What it is for', ids, { multi: true, rows: 2 }));
     } else if (n.type === 'connector') {
       box.append(textField(n, 'description', 'Description', ids, { multi: true, rows: 2 }));
       box.append(textField(n, 'server', 'MCP server name', ids, { mono: true, hint: 'Referenced as server:tool in generated lines.' }));

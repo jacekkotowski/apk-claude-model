@@ -19,11 +19,12 @@ Published as a claude.ai artifact with cloud sync between devices; installable a
 **Install and organize your skill repos by topic: see [INSTALL.md](INSTALL.md).**
 
 ## Features
-- Node types: router, skill, reference, meta-skill, agent, connector (MCP), parallel thread (fan-out / join)
+- Node types: router, skill, reference, meta-skill, agent, connector (MCP), parallel thread (fan-out / join), hook (a command on a Claude Code event, compiled to `hooks/hooks.json`)
 - 10 edge kinds: REQUIRED, OPTIONAL, NEXT, DELEGATE, FORK, PRELOAD, TOOL, WORKER, PARALLEL, CREATES — each writes a fixed line into the parent's generated block (`<!-- skillgraph:begin v1 -->`) or frontmatter
 - Sections ("chapters") per node type with a completeness ring; Guided (plain language, wizard) and Expert modes
 - Attachments by kind (script, pattern, template, reference, example, asset, test) with a generated **Resources** block, syntax-highlighted editor, template `{{variables}}`
 - Shared library of patterns/templates, evals per skill (`evals/evals.json`), parallel-thread result contracts
+- Health card (starting points, unlinked skills, look-alike descriptions, links named but not drawn), "How Claude sees it" per skill, Suggest links, Auto-layout, bulk edit (Shift/Ctrl-click, Shift-drag)
 - Lint (naming, portability, dead edges, cycles, untracked references, context budget, secrets in files…) with one-click fixes
 - Dry run: which skills a request would load, in what order, with token estimates
 - Import/export plugin zip, single-skill zip for claude.ai upload, `skillgraph.json`, Obsidian JSON Canvas

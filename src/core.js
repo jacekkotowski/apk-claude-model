@@ -89,9 +89,11 @@
 
   // ───────────────────────────── constants ─────────────────────────────
   const FORMAT = 'skillgraph/1';
-  const NODE_TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel'];
+  const NODE_TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel', 'hook'];
   const SKILL_LIKE = new Set(['router', 'skill', 'ref', 'meta']);
-  const EDGE_KINDS = ['REQUIRED', 'OPTIONAL', 'NEXT', 'DELEGATE', 'FORK', 'PARALLEL', 'WORKER', 'PRELOAD', 'TOOL', 'CREATES'];
+  const EDGE_KINDS = ['REQUIRED', 'OPTIONAL', 'NEXT', 'DELEGATE', 'FORK', 'PARALLEL', 'WORKER', 'PRELOAD', 'TOOL', 'CREATES', 'GUARDS'];
+  // Claude Code hook events a hook node may use (plugin hooks/hooks.json).
+  const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStop', 'SessionStart', 'SessionEnd', 'Notification', 'PreCompact'];
   const LINE_KINDS = ['REQUIRED', 'OPTIONAL', 'PARALLEL', 'DELEGATE', 'TOOL', 'NEXT'];
   const BEGIN = '<!-- skillgraph:begin v1 | generated from the skill graph; edit edges there, not here -->';
   const END = '<!-- skillgraph:end -->';
@@ -127,6 +129,7 @@
     PRELOAD: { color: '#16a34a', dash: '2 3', short: 'PRE', label: 'Preload skill into agent' },
     TOOL: { color: '#64748b', dash: '2 4', short: 'TOOL', label: 'MCP tool use' },
     CREATES: { color: '#94a3b8', dash: '8 4', short: 'CRT', label: 'Creates (editorial)' },
+    GUARDS: { color: '#475569', dash: '1 3', short: 'HOOK', label: 'Hook applies to (editorial)' },
   };
   const TYPE_STYLE = {
     router: { color: '#dc2626', label: 'Router', icon: '◆' },
@@ -136,6 +139,7 @@
     agent: { color: '#ea580c', label: 'Agent', icon: '◉' },
     connector: { color: '#0d9488', label: 'MCP connector', icon: '⌁' },
     parallel: { color: '#ca8a04', label: 'Parallel', icon: '⇉' },
+    hook: { color: '#475569', label: 'Hook', icon: '⚑' },
   };
 
   // ───────────────────────────── small helpers ─────────────────────────────
@@ -183,6 +187,8 @@
       Object.assign(n, { server: '', tools: [], command: '', args: [], url: '', mcpExtra: {}, authNotes: '', limits: '' });
     } else if (type === 'parallel') {
       Object.assign(n, { per: '', maxConcurrent: 5, join: 'all', joinAction: '', split: '', resultSchema: '', failurePolicy: '' });
+    } else if (type === 'hook') {
+      Object.assign(n, { name: 'hook', event: 'PreToolUse', matcher: '', command: '', timeout: 0, hookExtra: {} });
     }
     return n;
   }
@@ -282,6 +288,8 @@
       if (d === 'skill' || d === 'ref' || d === 'meta' || d === 'agent') k = ['WORKER'];
     } else if (s === 'ref') {
       if (d === 'connector') k = ['TOOL'];
+    } else if (s === 'hook') {
+      if (SKILL_LIKE.has(d) || d === 'agent') k = ['GUARDS'];
     }
     return k;
   }
@@ -920,8 +928,45 @@
     for (const c of p.nodes.filter((n) => n.type === 'connector' && n.server && (n.command || n.url)).sort((a, b) => cmpStr(a.server, b.server)))
       if (!(c.server in servers)) servers[c.server] = mcpEntry(c);
     if (Object.keys(servers).length) out['.mcp.json'] = JSON.stringify({ mcpServers: servers }, null, 2) + '\n';
+    const hj = hooksJson(p);
+    if (hj) out['hooks/hooks.json'] = hj;
     out['skillgraph.json'] = JSON.stringify(p, null, 2) + '\n';
     out['skillgraph.canvas'] = JSON.stringify(canvasP(p, ix), null, 2) + '\n';
+    return out;
+  }
+
+  // hooks/hooks.json: {"hooks":{Event:[{matcher?, hooks:[{type:'command', command, timeout?}]}]}}. Events and matcher
+  // groups appear in node order; each hook node with a command is one entry. Unknown entry keys travel in hookExtra.
+  function hookEntry(n) {
+    const o = Object.assign({ type: 'command', command: String(n.command || '') }, n.hookExtra || {});
+    const t = Number(n.timeout);
+    if (Number.isFinite(t) && t > 0) o.timeout = t;
+    return o;
+  }
+  function hooksJson(p) {
+    const ev = {};
+    for (const n of p.nodes) {
+      if (n.type !== 'hook' || !String(n.command || '').trim() || !n.event) continue;
+      const list = ev[n.event] || (ev[n.event] = []);
+      const m = String(n.matcher || '');
+      let g = list.find((x) => (x.matcher || '') === m);
+      if (!g) { g = m ? { matcher: m, hooks: [] } : { hooks: [] }; list.push(g); }
+      g.hooks.push(hookEntry(n));
+    }
+    return Object.keys(ev).length ? JSON.stringify({ hooks: ev }, null, 2) + '\n' : '';
+  }
+  function hookNodesFrom(text, warnings) {
+    const out = [];
+    let j; try { j = JSON.parse(text); } catch (e) { warnings.push('hooks/hooks.json could not be parsed: ' + e.message); return out; }
+    for (const [event, groups] of Object.entries((j && j.hooks) || {})) {
+      for (const g of Array.isArray(groups) ? groups : []) for (const hk of (g && Array.isArray(g.hooks) ? g.hooks : [])) {
+        if (!hk || typeof hk !== 'object') continue;
+        const extra = {}; for (const k of Object.keys(hk)) if (!['type', 'command', 'timeout'].includes(k) && !(k === 'type' && hk.type === 'command')) extra[k] = hk[k];
+        if (hk.type && hk.type !== 'command') extra.type = hk.type;
+        out.push(newNode('hook', { name: slugify(event + '-' + (g.matcher || 'all')) || 'hook', event, matcher: g.matcher ? String(g.matcher) : '',
+          command: String(hk.command || ''), timeout: Number(hk.timeout) > 0 ? Number(hk.timeout) : 0, hookExtra: extra }));
+      }
+    }
     return out;
   }
 
@@ -937,6 +982,8 @@
         nodes.push(Object.assign({ type: 'text', text: `**MCP: ${n.server || n.name}**${tools}` }, base));
       } else if (n.type === 'parallel')
         nodes.push(Object.assign({ type: 'text', text: `⇉ **${n.name}**\nper ${n.per || 'item'} · max ${n.maxConcurrent} · join ${n.join}` }, base));
+      else if (n.type === 'hook')
+        nodes.push(Object.assign({ type: 'text', text: `⚑ **${n.event}${n.matcher ? ' · ' + n.matcher : ''}**\n\`${n.command || ''}\`` }, base));
     }
     for (const e of p.edges) {
       if (!ix.byId.has(e.from) || !ix.byId.has(e.to)) continue;
@@ -1186,7 +1233,8 @@
     const sgPath = pick(/(^|\/)skillgraph\.json$/);
     const pluginPath = pick(/(^|\/)\.claude-plugin\/plugin\.json$/);
     const mcpPath = pick(/(^|\/)\.mcp\.json$/);
-    const special = new Set([sgPath, pluginPath, mcpPath].filter(Boolean).concat(paths.filter((x) => /(^|\/)skillgraph\.canvas$/.test(x))));
+    const hooksPath = pick(/(^|\/)hooks\/hooks\.json$/);
+    const special = new Set([sgPath, pluginPath, mcpPath, hooksPath].filter(Boolean).concat(paths.filter((x) => /(^|\/)skillgraph\.canvas$/.test(x))));
 
     // classify skills / agents / skill files
     const skillPaths = paths.filter((x) => /(^|\/)SKILL\.md$/i.test(x));
@@ -1245,6 +1293,21 @@
           else if (JSON.stringify(mcpEntry(c)) !== JSON.stringify(mcpEntry(Object.assign({}, c, fields)))) { Object.assign(c, fields); warnings.push(`.mcp.json: server "${server}" differs from skillgraph.json; .mcp.json used`); }
         }
       } catch (e) { warnings.push('.mcp.json could not be parsed: ' + e.message); }
+    }
+
+    if (hooksPath) {
+      const cur = hooksJson(p);
+      if (normText(cur) !== text(hooksPath)) {
+        const fresh = hookNodesFrom(text(hooksPath), warnings);
+        const old = p.nodes.filter((n) => n.type === 'hook' && String(n.command || '').trim());
+        fresh.forEach((n, i) => { const o = old.at(i); if (o) { n.id = o.id; n.x = o.x; n.y = o.y; n.notes = o.notes; n.name = o.name; } });
+        const keepIds = new Set(fresh.map((n) => n.id));
+        const dropped = new Set(old.filter((o) => !keepIds.has(o.id)).map((o) => o.id));
+        p.nodes = p.nodes.filter((n) => !(n.type === 'hook' && String(n.command || '').trim()));
+        p.nodes.push(...fresh);
+        if (dropped.size) p.edges = p.edges.filter((e) => !dropped.has(e.from));
+        if (fromJson) warnings.push('hooks/hooks.json differs from skillgraph.json; hooks/hooks.json used');
+      }
     }
 
     const ix = index(p);
@@ -1445,6 +1508,10 @@
     nestingIssues(p, ix, add);
     const bu = budgetP(p, ix);
     if (bu.listingChars > bu.budgetChars) add('warn', 'budget', `Skill listing is ${bu.listingChars} chars, over the ~${bu.budgetChars} char budget; shorten descriptions`);
+    for (const n of p.nodes) if (n.type === 'hook') {
+      if (!String(n.command || '').trim()) add('warn', 'hook-no-command', `Hook "${n.name}": no command, so it is not written to hooks/hooks.json`, { nodeId: n.id });
+      else if (!HOOK_EVENTS.includes(n.event)) add('warn', 'hook-event', `Hook "${n.name}": "${n.event}" is not a known hook event (${HOOK_EVENTS.join(', ')})`, { nodeId: n.id });
+    }
     return issues;
   }
 
@@ -1495,7 +1562,7 @@
   function nestingIssues(p, ix, add) {
     const HOP = new Set(['DELEGATE', 'FORK', 'PARALLEL']);
     const memo = new Map(), on = new Set();
-    const follow = (id) => ix.out(id).filter((e) => e.kind !== 'CREATES' && e.kind !== 'TOOL' && ix.byId.has(e.to));
+    const follow = (id) => ix.out(id).filter((e) => e.kind !== 'CREATES' && e.kind !== 'TOOL' && e.kind !== 'GUARDS' && ix.byId.has(e.to));
     const depth = (id) => {
       if (memo.has(id)) return memo.get(id);
       if (on.has(id)) return 0;
@@ -1511,7 +1578,7 @@
     for (const n of p.nodes) {
       const d = memo.get(n.id);
       if (d <= 3) continue;
-      if (ix.inc(n.id).some((e) => e.kind !== 'CREATES' && e.kind !== 'TOOL' && memo.get(e.from) > 3)) continue;
+      if (ix.inc(n.id).some((e) => e.kind !== 'CREATES' && e.kind !== 'TOOL' && e.kind !== 'GUARDS' && memo.get(e.from) > 3)) continue;
       add('warn', 'nesting-depth', `${n.name}: subagent nesting depth ${d} (>3) via DELEGATE/FORK/PARALLEL`, { nodeId: n.id });
       reported++;
     }
@@ -2299,7 +2366,7 @@
   }
 
   return {
-    suggestLinks, health, applyToMany,
+    suggestLinks, health, applyToMany, HOOK_EVENTS,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,
