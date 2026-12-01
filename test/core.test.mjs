@@ -659,3 +659,23 @@ test('imported skill with attachments but no resources block, and no final newli
   p.nodes[0].files.push({ path: 'references/new.md', content: 'x' });
   assert.match(C.compileProject(p)['skills/foo-bar/SKILL.md'], /skillgraph:resources/);
 });
+
+test('suggestLinks proposes edges from mentions, guesses kind, skips existing edges', () => {
+  const files = {
+    'skills/film-make/SKILL.md': '---\nname: film-make\ndescription: Make a film\n---\n\nAlways load film-narrate before writing. Then run film-ship when the cut is done.\n',
+    'skills/film-narrate/SKILL.md': '---\nname: film-narrate\ndescription: Write narration\n---\n\nIf the text is long, see film-ship.\n',
+    'skills/film-ship/SKILL.md': '---\nname: film-ship\ndescription: Upload\n---\n\nNo links here, not even film-shipping.\n',
+  };
+  const p = C.importFiles(files).project;
+  const s = C.suggestLinks(p);
+  const pick = (a, b) => s.find((x) => x.fromName === a && x.toName === b);
+  assert.equal(pick('film-make', 'film-narrate').kind, 'REQUIRED');
+  assert.equal(pick('film-make', 'film-ship').kind, 'NEXT');
+  assert.equal(pick('film-make', 'film-ship').condition, 'when the cut is done');
+  assert.equal(pick('film-narrate', 'film-ship').kind, 'OPTIONAL');
+  assert.equal(pick('film-narrate', 'film-ship').condition, 'If the text is long');
+  assert.equal(s.length, 3);
+  const e = pick('film-make', 'film-narrate');
+  assert.ok(C.addEdge(p, e.from, e.to, e.kind).edge);
+  assert.equal(C.suggestLinks(p).length, 2);
+});

@@ -449,3 +449,14 @@ body.lib-open .zoomctl { left: 322px; }
   .wsfile { margin-left: 6px; }
   .modal.wide .mf .btn { flex: 1 1 auto; }
 }
+
+/* ================= suggest links ================= */
+.sgtop { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.sglist { max-height: 60vh; overflow: auto; }
+.sgrow { padding: 7px 2px; border-bottom: 1px solid var(--border); }
+.sgh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; cursor: pointer; }
+.sgh input { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.sgctl { display: grid; grid-template-columns: 120px 1fr auto; gap: 6px; margin: 5px 0 3px 23px; }
+.sgctl .sel, .sgctl .inp { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.sgs { margin-left: 23px; font-size: 11.5px; overflow-wrap: anywhere; }
+@media (max-width: 899px) { .sgctl { grid-template-columns: 1fr auto; } .sgctl .inp { grid-column: 1 / -1; order: 3; } }

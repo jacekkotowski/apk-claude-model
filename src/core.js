@@ -2118,7 +2118,55 @@
     return msgs;
   }
 
+  // ───────────────────────────── suggest links ─────────────────────────────
+  // Proposes edges from plain-text mentions: where node A's description or body (outside generated blocks)
+  // names node B as a whole token, A → B is suggested unless an edge A → B already exists. The kind is guessed
+  // from the wording of the first sentence that names B (NEXT for "then/next/after/hand off", REQUIRED for
+  // "load/read/use/requires/must/before", else OPTIONAL) and is always one allowedKinds() permits.
+  // Returns [{from, to, kind, allowed, condition, sentence, count}], sorted by source then target name.
+  const NEXT_RE = /\b(then|next|afterwards?|after that|hands? (it )?(off|over)|continues? (with|to)|followed by|moves? on to)\b|→|->/i;
+  const REQ_RE = /\b(loads?|reads?|uses?|requires?|needs?|must|always|first|before|calls?|runs?|follows?)\b/i;
+  function suggestLinks(project) {
+    const p = normalizeProject(project);
+    const ix = index(p);
+    const targets = p.nodes.filter((n) => n.type !== 'parallel' && n.name && n.name.length >= 3);
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const out = [];
+    for (const a of p.nodes) {
+      if (!(isSkillLike(a) || a.type === 'agent')) continue;
+      let body = String(a.body || '');
+      if (findBlock(body)) body = stripBlock(body);
+      const r = findRes(body); if (r) body = body.slice(0, r.start) + body.slice(r.end);
+      const text = String(a.description || '') + '\n' + (a.whenToUse ? a.whenToUse + '\n' : '') + body;
+      const sentences = text.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+      for (const b of targets) {
+        if (b.id === a.id) continue;
+        const nm = b.type === 'connector' ? (b.server || b.name) : b.name;
+        const re = new RegExp('(^|[^\\w-])(?:[\\w-]+:)?' + esc(nm) + '(?![\\w-])', 'g');
+        const count = (text.match(re) || []).length;
+        if (!count) continue;
+        if (ix.out(a.id).some((e) => e.to === b.id)) continue;
+        const allowed = allowedKinds(a, b);
+        if (!allowed.length) continue;
+        re.lastIndex = 0;
+        const sentence = sentences.find((s) => { re.lastIndex = 0; return re.test(s); }) || '';
+        let kind = allowed.length === 1 ? allowed[0]
+          : NEXT_RE.test(sentence) && allowed.includes('NEXT') ? 'NEXT'
+          : REQ_RE.test(sentence) && allowed.includes('REQUIRED') ? 'REQUIRED'
+          : allowed.includes('OPTIONAL') ? 'OPTIONAL' : allowed[0];
+        let condition = '';
+        if (kind === 'OPTIONAL' || kind === 'NEXT') {
+          const m = /\b(if|when|whenever|unless|once)\b\s+([^.,;:()]{3,90})/i.exec(sentence);
+          if (m) condition = (m[1] + ' ' + m[2]).trim().replace(/[,\s]+$/, '');
+        }
+        out.push({ from: a.id, to: b.id, fromName: a.name, toName: nm, kind, allowed, condition, sentence: sentence.slice(0, 240), count });
+      }
+    }
+    return out.sort((x, y) => cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
+  }
+
   return {
+    suggestLinks,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,

@@ -622,6 +622,54 @@
     updateCardStates(); renderPanel(); updateToolbar();
     if (sel && sel.kind === 'node' && isNarrow() && S.view === 'graph') centerOn(sel.id);
   }
+  /* Suggest links: proposals come from SGCore.suggestLinks; nothing changes until "Add". */
+  function openSuggest() {
+    const byId = id => S.project.nodes.find(n => n.id === id);
+    const rows = C.suggestLinks(S.project).map(x => Object.assign({ on: false }, x));
+    if (!rows.length) { toast('No suggestions: no skill names another skill that is not already linked.'); return; }
+    const list = h('div', { class: 'sglist' });
+    const count = h('span', { class: 'note' });
+    const upd = () => { count.textContent = rows.filter(r => r.on).length + ' of ' + rows.length + ' selected'; };
+    const draw = () => {
+      list.replaceChildren(...rows.map(r => {
+        const cb = h('input', { type: 'checkbox' }); cb.checked = r.on;
+        cb.addEventListener('change', () => { r.on = cb.checked; upd(); });
+        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, k); if (k === r.kind) o.selected = true; return o; }));
+        kind.addEventListener('change', () => { r.kind = kind.value; });
+        const cond = h('input', { class: 'inp sm', value: r.condition, placeholder: 'condition (optional)', 'aria-label': 'Condition' });
+        cond.addEventListener('change', () => { r.condition = cond.value; });
+        const flip = h('button', { class: 'btn sm', title: 'Reverse the arrow', onclick: () => {
+          const a = byId(r.to), b = byId(r.from), al = C.allowedKinds(a, b);
+          if (!al.length) { toast('That direction is not allowed for these node types.', 'err'); return; }
+          [r.from, r.to, r.fromName, r.toName] = [r.to, r.from, r.toName, r.fromName];
+          r.allowed = al; if (!al.includes(r.kind)) r.kind = al[0]; draw();
+        } }, '⇄');
+        return h('div', { class: 'sgrow' },
+          h('label', { class: 'sgh' }, cb, h('span', { class: 'mono' }, r.fromName), h('span', { class: 'note' }, ' → '), h('span', { class: 'mono' }, r.toName)),
+          h('div', { class: 'sgctl' }, kind, cond, flip),
+          h('div', { class: 'sgs note' }, '“' + r.sentence + '”' + (r.count > 1 ? '  (named ' + r.count + '×)' : '')));
+      }));
+      upd();
+    };
+    const all = (v) => { rows.forEach(r => { r.on = v; }); draw(); };
+    draw();
+    modal({ title: 'Suggest links', wide: true, content: h('div', null,
+      h('p', { class: 'hintx' }, 'Each row is a place where one skill names another in its text. Tick the arrows you want, fix the type or direction (⇄), then Add. The type is a guess from the sentence.'),
+      h('div', { class: 'sgtop' }, h('button', { class: 'btn sm', onclick: () => all(true) }, 'Select all'), h('button', { class: 'btn sm', onclick: () => all(false) }, 'Select none'), count),
+      list),
+      buttons: [{ label: 'Cancel' }, { label: 'Add selected', primary: true, onClick: () => {
+        const pick = rows.filter(r => r.on);
+        if (!pick.length) return;
+        pushUndo();
+        let n = 0; const bad = [];
+        for (const r of pick) {
+          const res = C.addEdge(S.project, r.from, r.to, r.kind);
+          if (res.edge) { res.edge.condition = r.condition || ''; n++; } else bad.push(r.fromName + ' → ' + r.toName + ': ' + res.error);
+        }
+        renderAll(); scheduleSave(); refreshIssues();
+        toast(n + ' arrow' + (n === 1 ? '' : 's') + ' added' + (bad.length ? '; ' + bad.length + ' skipped (' + bad[0] + ')' : '') + '. Undo with Ctrl+Z.', bad.length ? '' : 'ok');
+      } }] });
+  }
   function autoLayoutAll() {
     pushUndo();
     if (S.focus) { exitFocus(true); }
@@ -646,6 +694,7 @@
     tbEls.name = h('button', { class: 'btn ghost projname' , title: 'Project settings', onclick: openSettings }, '');
     tbEls.add = h('button', { class: 'btn primary', 'data-menu': '1', title: 'Add a node', onclick: e => openMenu(e.currentTarget, addItems()) }, '+ Add ▾');
     tbEls.layout = mk('wide-only', 'Auto-layout', 'Arrange the graph left to right', autoLayoutAll);
+    tbEls.suggest = mk('wide-only', 'Suggest links', 'Propose arrows from where skills name each other in their text', openSuggest);
     tbEls.undo = mk('wide-only', '↶', 'Undo (Ctrl+Z)', doUndo);
     tbEls.redo = mk('wide-only', '↷', 'Redo (Ctrl+Y)', doRedo);
     tbEls.search = h('input', { class: 'search wide-only', type: 'search', placeholder: 'Search nodes…', 'aria-label': 'Search nodes' });
@@ -672,7 +721,7 @@
     tbEls.issues = h('button', { class: 'btn badge-issues', title: 'Issues', onclick: toggleIssues }, 'Issues ', tbEls.issuesN = h('span', { class: 'n' }, '0'));
     tbEls.file = h('button', { class: 'btn wide-only', 'data-menu': '1', onclick: e => openMenu(e.currentTarget, fileItems(), { right: true }) }, 'File ▾');
     tbEls.burger = h('button', { class: 'btn narrow-only', 'data-menu': '1', title: 'Menu', 'aria-label': 'Menu', onclick: e => openMenu(e.currentTarget, burgerItems(), { right: true }) }, '☰');
-    tb.append(tbEls.name, tbEls.add, h('span', { class: 'tb-sep wide-only' }), tbEls.layout, tbEls.undo, tbEls.redo, h('span', { class: 'tb-sep wide-only' }),
+    tb.append(tbEls.name, tbEls.add, h('span', { class: 'tb-sep wide-only' }), tbEls.layout, tbEls.suggest, tbEls.undo, tbEls.redo, h('span', { class: 'tb-sep wide-only' }),
       tbEls.search, tbEls.rootSel, tbEls.seg, tbEls.focus, h('span', { class: 'tb-sep wide-only' }), tbEls.lib, tbEls.att, tbEls.dry, tbEls.folders, h('span', { class: 'tb-sp' }), tbEls.mode, tbEls.saved, tbEls.cloud, tbEls.meter, tbEls.issues, tbEls.file, tbEls.burger);
   }
   function addItems() {
@@ -699,7 +748,7 @@
     const hasSel = S.sel && S.sel.kind === 'node';
     const bp = budgetPct();
     return [
-      { label: 'Auto-layout', onClick: autoLayoutAll }, { label: 'Undo', disabled: !S.undo.length, onClick: doUndo }, { label: 'Redo', disabled: !S.redo.length, onClick: doRedo },
+      { label: 'Auto-layout', onClick: autoLayoutAll }, { label: 'Suggest links…', onClick: openSuggest }, { label: 'Undo', disabled: !S.undo.length, onClick: doUndo }, { label: 'Redo', disabled: !S.redo.length, onClick: doRedo },
       { label: 'Search…', onClick: openSearchDlg }, { sep: true },
       { label: 'Graph view', checked: S.view === 'graph', onClick: () => setView('graph') }, { label: 'Outline view', checked: S.view === 'outline', onClick: () => setView('outline') },
       S.focus ? { label: 'Exit focus', onClick: () => exitFocus() } : { label: 'Focus selected node', disabled: !hasSel, onClick: toggleFocus },

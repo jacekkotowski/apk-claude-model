@@ -457,6 +457,17 @@ body.lib-open .zoomctl { left: 322px; }
   .wsfile { margin-left: 6px; }
   .modal.wide .mf .btn { flex: 1 1 auto; }
 }
+
+/* ================= suggest links ================= */
+.sgtop { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.sglist { max-height: 60vh; overflow: auto; }
+.sgrow { padding: 7px 2px; border-bottom: 1px solid var(--border); }
+.sgh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; cursor: pointer; }
+.sgh input { width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.sgctl { display: grid; grid-template-columns: 120px 1fr auto; gap: 6px; margin: 5px 0 3px 23px; }
+.sgctl .sel, .sgctl .inp { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.sgs { margin-left: 23px; font-size: 11.5px; overflow-wrap: anywhere; }
+@media (max-width: 899px) { .sgctl { grid-template-columns: 1fr auto; } .sgctl .inp { grid-column: 1 / -1; order: 3; } }
 </style>
 </head>
 <body>
@@ -2600,7 +2611,55 @@ body.lib-open .zoomctl { left: 322px; }
     return msgs;
   }
 
+  // ───────────────────────────── suggest links ─────────────────────────────
+  // Proposes edges from plain-text mentions: where node A's description or body (outside generated blocks)
+  // names node B as a whole token, A → B is suggested unless an edge A → B already exists. The kind is guessed
+  // from the wording of the first sentence that names B (NEXT for "then/next/after/hand off", REQUIRED for
+  // "load/read/use/requires/must/before", else OPTIONAL) and is always one allowedKinds() permits.
+  // Returns [{from, to, kind, allowed, condition, sentence, count}], sorted by source then target name.
+  const NEXT_RE = /\b(then|next|afterwards?|after that|hands? (it )?(off|over)|continues? (with|to)|followed by|moves? on to)\b|→|->/i;
+  const REQ_RE = /\b(loads?|reads?|uses?|requires?|needs?|must|always|first|before|calls?|runs?|follows?)\b/i;
+  function suggestLinks(project) {
+    const p = normalizeProject(project);
+    const ix = index(p);
+    const targets = p.nodes.filter((n) => n.type !== 'parallel' && n.name && n.name.length >= 3);
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const out = [];
+    for (const a of p.nodes) {
+      if (!(isSkillLike(a) || a.type === 'agent')) continue;
+      let body = String(a.body || '');
+      if (findBlock(body)) body = stripBlock(body);
+      const r = findRes(body); if (r) body = body.slice(0, r.start) + body.slice(r.end);
+      const text = String(a.description || '') + '\n' + (a.whenToUse ? a.whenToUse + '\n' : '') + body;
+      const sentences = text.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+      for (const b of targets) {
+        if (b.id === a.id) continue;
+        const nm = b.type === 'connector' ? (b.server || b.name) : b.name;
+        const re = new RegExp('(^|[^\\w-])(?:[\\w-]+:)?' + esc(nm) + '(?![\\w-])', 'g');
+        const count = (text.match(re) || []).length;
+        if (!count) continue;
+        if (ix.out(a.id).some((e) => e.to === b.id)) continue;
+        const allowed = allowedKinds(a, b);
+        if (!allowed.length) continue;
+        re.lastIndex = 0;
+        const sentence = sentences.find((s) => { re.lastIndex = 0; return re.test(s); }) || '';
+        let kind = allowed.length === 1 ? allowed[0]
+          : NEXT_RE.test(sentence) && allowed.includes('NEXT') ? 'NEXT'
+          : REQ_RE.test(sentence) && allowed.includes('REQUIRED') ? 'REQUIRED'
+          : allowed.includes('OPTIONAL') ? 'OPTIONAL' : allowed[0];
+        let condition = '';
+        if (kind === 'OPTIONAL' || kind === 'NEXT') {
+          const m = /\b(if|when|whenever|unless|once)\b\s+([^.,;:()]{3,90})/i.exec(sentence);
+          if (m) condition = (m[1] + ' ' + m[2]).trim().replace(/[,\s]+$/, '');
+        }
+        out.push({ from: a.id, to: b.id, fromName: a.name, toName: nm, kind, allowed, condition, sentence: sentence.slice(0, 240), count });
+      }
+    }
+    return out.sort((x, y) => cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
+  }
+
   return {
+    suggestLinks,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,
@@ -4947,6 +5006,54 @@ body.lib-open .zoomctl { left: 322px; }
     updateCardStates(); renderPanel(); updateToolbar();
     if (sel && sel.kind === 'node' && isNarrow() && S.view === 'graph') centerOn(sel.id);
   }
+  /* Suggest links: proposals come from SGCore.suggestLinks; nothing changes until "Add". */
+  function openSuggest() {
+    const byId = id => S.project.nodes.find(n => n.id === id);
+    const rows = C.suggestLinks(S.project).map(x => Object.assign({ on: false }, x));
+    if (!rows.length) { toast('No suggestions: no skill names another skill that is not already linked.'); return; }
+    const list = h('div', { class: 'sglist' });
+    const count = h('span', { class: 'note' });
+    const upd = () => { count.textContent = rows.filter(r => r.on).length + ' of ' + rows.length + ' selected'; };
+    const draw = () => {
+      list.replaceChildren(...rows.map(r => {
+        const cb = h('input', { type: 'checkbox' }); cb.checked = r.on;
+        cb.addEventListener('change', () => { r.on = cb.checked; upd(); });
+        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, k); if (k === r.kind) o.selected = true; return o; }));
+        kind.addEventListener('change', () => { r.kind = kind.value; });
+        const cond = h('input', { class: 'inp sm', value: r.condition, placeholder: 'condition (optional)', 'aria-label': 'Condition' });
+        cond.addEventListener('change', () => { r.condition = cond.value; });
+        const flip = h('button', { class: 'btn sm', title: 'Reverse the arrow', onclick: () => {
+          const a = byId(r.to), b = byId(r.from), al = C.allowedKinds(a, b);
+          if (!al.length) { toast('That direction is not allowed for these node types.', 'err'); return; }
+          [r.from, r.to, r.fromName, r.toName] = [r.to, r.from, r.toName, r.fromName];
+          r.allowed = al; if (!al.includes(r.kind)) r.kind = al[0]; draw();
+        } }, '⇄');
+        return h('div', { class: 'sgrow' },
+          h('label', { class: 'sgh' }, cb, h('span', { class: 'mono' }, r.fromName), h('span', { class: 'note' }, ' → '), h('span', { class: 'mono' }, r.toName)),
+          h('div', { class: 'sgctl' }, kind, cond, flip),
+          h('div', { class: 'sgs note' }, '“' + r.sentence + '”' + (r.count > 1 ? '  (named ' + r.count + '×)' : '')));
+      }));
+      upd();
+    };
+    const all = (v) => { rows.forEach(r => { r.on = v; }); draw(); };
+    draw();
+    modal({ title: 'Suggest links', wide: true, content: h('div', null,
+      h('p', { class: 'hintx' }, 'Each row is a place where one skill names another in its text. Tick the arrows you want, fix the type or direction (⇄), then Add. The type is a guess from the sentence.'),
+      h('div', { class: 'sgtop' }, h('button', { class: 'btn sm', onclick: () => all(true) }, 'Select all'), h('button', { class: 'btn sm', onclick: () => all(false) }, 'Select none'), count),
+      list),
+      buttons: [{ label: 'Cancel' }, { label: 'Add selected', primary: true, onClick: () => {
+        const pick = rows.filter(r => r.on);
+        if (!pick.length) return;
+        pushUndo();
+        let n = 0; const bad = [];
+        for (const r of pick) {
+          const res = C.addEdge(S.project, r.from, r.to, r.kind);
+          if (res.edge) { res.edge.condition = r.condition || ''; n++; } else bad.push(r.fromName + ' → ' + r.toName + ': ' + res.error);
+        }
+        renderAll(); scheduleSave(); refreshIssues();
+        toast(n + ' arrow' + (n === 1 ? '' : 's') + ' added' + (bad.length ? '; ' + bad.length + ' skipped (' + bad[0] + ')' : '') + '. Undo with Ctrl+Z.', bad.length ? '' : 'ok');
+      } }] });
+  }
   function autoLayoutAll() {
     pushUndo();
     if (S.focus) { exitFocus(true); }
@@ -4971,6 +5078,7 @@ body.lib-open .zoomctl { left: 322px; }
     tbEls.name = h('button', { class: 'btn ghost projname' , title: 'Project settings', onclick: openSettings }, '');
     tbEls.add = h('button', { class: 'btn primary', 'data-menu': '1', title: 'Add a node', onclick: e => openMenu(e.currentTarget, addItems()) }, '+ Add ▾');
     tbEls.layout = mk('wide-only', 'Auto-layout', 'Arrange the graph left to right', autoLayoutAll);
+    tbEls.suggest = mk('wide-only', 'Suggest links', 'Propose arrows from where skills name each other in their text', openSuggest);
     tbEls.undo = mk('wide-only', '↶', 'Undo (Ctrl+Z)', doUndo);
     tbEls.redo = mk('wide-only', '↷', 'Redo (Ctrl+Y)', doRedo);
     tbEls.search = h('input', { class: 'search wide-only', type: 'search', placeholder: 'Search nodes…', 'aria-label': 'Search nodes' });
@@ -4997,7 +5105,7 @@ body.lib-open .zoomctl { left: 322px; }
     tbEls.issues = h('button', { class: 'btn badge-issues', title: 'Issues', onclick: toggleIssues }, 'Issues ', tbEls.issuesN = h('span', { class: 'n' }, '0'));
     tbEls.file = h('button', { class: 'btn wide-only', 'data-menu': '1', onclick: e => openMenu(e.currentTarget, fileItems(), { right: true }) }, 'File ▾');
     tbEls.burger = h('button', { class: 'btn narrow-only', 'data-menu': '1', title: 'Menu', 'aria-label': 'Menu', onclick: e => openMenu(e.currentTarget, burgerItems(), { right: true }) }, '☰');
-    tb.append(tbEls.name, tbEls.add, h('span', { class: 'tb-sep wide-only' }), tbEls.layout, tbEls.undo, tbEls.redo, h('span', { class: 'tb-sep wide-only' }),
+    tb.append(tbEls.name, tbEls.add, h('span', { class: 'tb-sep wide-only' }), tbEls.layout, tbEls.suggest, tbEls.undo, tbEls.redo, h('span', { class: 'tb-sep wide-only' }),
       tbEls.search, tbEls.rootSel, tbEls.seg, tbEls.focus, h('span', { class: 'tb-sep wide-only' }), tbEls.lib, tbEls.att, tbEls.dry, tbEls.folders, h('span', { class: 'tb-sp' }), tbEls.mode, tbEls.saved, tbEls.cloud, tbEls.meter, tbEls.issues, tbEls.file, tbEls.burger);
   }
   function addItems() {
@@ -5024,7 +5132,7 @@ body.lib-open .zoomctl { left: 322px; }
     const hasSel = S.sel && S.sel.kind === 'node';
     const bp = budgetPct();
     return [
-      { label: 'Auto-layout', onClick: autoLayoutAll }, { label: 'Undo', disabled: !S.undo.length, onClick: doUndo }, { label: 'Redo', disabled: !S.redo.length, onClick: doRedo },
+      { label: 'Auto-layout', onClick: autoLayoutAll }, { label: 'Suggest links…', onClick: openSuggest }, { label: 'Undo', disabled: !S.undo.length, onClick: doUndo }, { label: 'Redo', disabled: !S.redo.length, onClick: doRedo },
       { label: 'Search…', onClick: openSearchDlg }, { sep: true },
       { label: 'Graph view', checked: S.view === 'graph', onClick: () => setView('graph') }, { label: 'Outline view', checked: S.view === 'outline', onClick: () => setView('outline') },
       S.focus ? { label: 'Exit focus', onClick: () => exitFocus() } : { label: 'Focus selected node', disabled: !hasSel, onClick: toggleFocus },
