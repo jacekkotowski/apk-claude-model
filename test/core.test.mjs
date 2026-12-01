@@ -725,3 +725,21 @@ test('autoLayout: sources sit just before their target; separate groups stacked;
   assert.ok(e.y > g1 && f.y > g1, 'the smaller group is below the larger one');
   assert.ok(z.y > Math.max(e.y, f.y), 'unlinked nodes come last');
 });
+
+test('health: entries, unlinked, similar descriptions, missing links', () => {
+  const p = C.newProject({});
+  const mk = (name, description, body) => { const n = C.newNode('skill', { name, description, body: body || 'Body.' }); p.nodes.push(n); return n; };
+  const a = mk('aa-start', 'Start the monthly sales report from raw files.', 'Then run `aa-check`.');
+  const b = mk('aa-check', 'Check data quality of the monthly sales files before the report.');
+  const c = mk('aa-check-two', 'Check data quality of the monthly sales files before the report, again.');
+  const d = mk('zz-alone', 'Draw a cat.');
+  const h0 = C.health(p);
+  assert.equal(h0.missingLinks, 1, 'aa-start names aa-check');
+  C.addEdge(p, a.id, b.id, 'NEXT');
+  const h = C.health(p);
+  assert.deepEqual(h.entries, [a.id]);
+  assert.ok(h.unlinked.includes(c.id) && h.unlinked.includes(d.id) && !h.unlinked.includes(a.id));
+  assert.ok(h.similar.some((s) => [s.a, s.b].sort().join() === [b.id, c.id].sort().join()));
+  assert.equal(h.missingLinks, 0);
+  assert.equal(h.skills, 4); assert.equal(h.edges, 1);
+});

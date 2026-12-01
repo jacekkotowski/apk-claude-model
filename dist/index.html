@@ -470,6 +470,15 @@ body.lib-open .zoomctl { left: 322px; }
 .sgh .chip { margin-left: 4px; }
 .sgs { margin-left: 23px; font-size: 11.5px; overflow-wrap: anywhere; }
 @media (max-width: 899px) { .sgctl { grid-template-columns: 1fr auto; } .sgctl .inp { grid-column: 1 / -1; order: 3; } }
+
+/* ================= health card ================= */
+.hcard { border: 1px solid var(--border); border-radius: 9px; padding: 4px 10px 8px; margin-bottom: 14px; background: var(--surface); }
+.hrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.hrow:last-child { border-bottom: 0; }
+.hrow .htx { flex: 1; min-width: 0; font-size: 12.5px; }
+.hrow .hintx { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.hdot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+.hrow.ok .hdot { background: var(--ok); }
 </style>
 </head>
 <body>
@@ -2741,8 +2750,38 @@ body.lib-open .zoomctl { left: 322px; }
     return Array.from(best.values()).sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'high' ? -1 : 1) || cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
   }
 
+  // ───────────────────────────── health ─────────────────────────────
+  // One overview of a graph for people cleaning it up. Pure; ids refer to project nodes.
+  // {entries:[ids], unlinked:[ids], similar:[{a,b,score}], large:[{id,tokens}], truncated:[ids],
+  //  missingLinks:n (clear Suggest-links proposals not added), unsureLinks:n, skills:n, edges:n}
+  function health(project) {
+    const p = normalizeProject(project);
+    const ix = index(p);
+    const units = p.nodes.filter((n) => isSkillLike(n) || n.type === 'agent');
+    const hasIn = new Set(), hasOut = new Set();
+    for (const e of p.edges) if (ix.byId.has(e.from) && ix.byId.has(e.to)) { hasOut.add(e.from); hasIn.add(e.to); }
+    const entries = units.filter((n) => hasOut.has(n.id) && !hasIn.has(n.id)).map((n) => n.id);
+    const unlinked = units.filter((n) => !hasOut.has(n.id) && !hasIn.has(n.id)).map((n) => n.id);
+    const toks = units.map((n) => ({ id: n.id, t: new Set(tokenize((n.description || '') + ' ' + (n.whenToUse || ''))) }));
+    const similar = [];
+    for (let i = 0; i < toks.length; i++) for (let j = i + 1; j < toks.length; j++) {
+      const a = toks[i].t, b = toks[j].t;
+      if (a.size < 4 || b.size < 4) continue;
+      let inter = 0; for (const x of a) if (b.has(x)) inter++;
+      const score = inter / (a.size + b.size - inter);
+      if (score >= 0.5) similar.push({ a: toks[i].id, b: toks[j].id, score: Math.round(score * 100) / 100 });
+    }
+    similar.sort((x, y) => y.score - x.score);
+    const bud = budgetP(p, ix);
+    const large = Object.entries(bud.bodyTokens).filter(([, t]) => t > 5000).map(([id, tokens]) => ({ id, tokens })).sort((a, b) => b.tokens - a.tokens);
+    const truncated = bud.perNode.filter((x) => x.truncated).map((x) => x.id);
+    const sug = suggestLinks(p);
+    return { skills: units.length, edges: p.edges.length, entries, unlinked, similar, large, truncated,
+      missingLinks: sug.filter((s) => s.confidence === 'high').length, unsureLinks: sug.filter((s) => s.confidence !== 'high').length };
+  }
+
   return {
-    suggestLinks,
+    suggestLinks, health,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,
@@ -5706,9 +5745,26 @@ body.lib-open .zoomctl { left: 322px; }
     if (!iss.length) return h('div', { class: 'empty-state' }, h('div', { class: 'big' }, '✓'), 'No issues for this node.');
     return h('div', null, iss.map(i => issueRow(i, { hideWhere: !i.edgeId })));
   }
+  // Health card: the overview of a graph (SGCore.health), each line with "show me" or a fix.
+  function healthCard() {
+    let hl; try { hl = C.health(S.project); } catch (e) { console.error(e); return h('div'); }
+    const nm = id => (node(id) || {}).name || '?';
+    const show = ids => { let i = 0; return h('button', { class: 'btn sm', onclick: () => { const id = ids[i++ % ids.length]; select({ kind: 'node', id }); centerOn(id); } }, ids.length > 1 ? 'Show next' : 'Show'); };
+    const row = (ok, text, sub, action) => h('div', { class: 'hrow' + (ok ? ' ok' : '') }, h('span', { class: 'hdot' }), h('div', { class: 'htx' }, h('div', null, text), sub ? h('div', { class: 'hintx' }, sub) : null), action || null);
+    const rows = [
+      row(true, `${hl.skills} skills and agents, ${hl.edges} arrows`, hl.entries.length ? 'Starting points: ' + hl.entries.map(nm).join(', ') : 'No starting point yet (a skill with arrows out and none in)', hl.entries.length ? show(hl.entries) : null),
+      row(!hl.unlinked.length, hl.unlinked.length ? `${hl.unlinked.length} not linked to anything` : 'Every skill is linked', hl.unlinked.length ? hl.unlinked.slice(0, 6).map(nm).join(', ') + (hl.unlinked.length > 6 ? ' …' : '') : '', hl.unlinked.length ? show(hl.unlinked) : null),
+      row(!hl.missingLinks, hl.missingLinks ? `${hl.missingLinks} links named in the text but not drawn` : 'All clear links are drawn', hl.unsureLinks ? `${hl.unsureLinks} more mentions are less sure (lists, tables)` : '', (hl.missingLinks || hl.unsureLinks) ? h('button', { class: 'btn sm primary', onclick: openSuggest }, 'Find links') : null),
+      row(!hl.similar.length, hl.similar.length ? `${hl.similar.length} pairs look alike to Claude` : 'Descriptions are distinct', hl.similar.length ? hl.similar.slice(0, 3).map(s => nm(s.a) + ' ~ ' + nm(s.b)).join('; ') + '. Claude may pick the wrong one: sharpen one description.' : '', hl.similar.length ? show([].concat(...hl.similar.map(s => [s.a, s.b]))) : null),
+      row(!hl.truncated.length, hl.truncated.length ? `${hl.truncated.length} descriptions cut off in Claude's skill list` : 'Descriptions fit Claude\'s skill list', hl.truncated.length ? hl.truncated.map(nm).join(', ') : '', hl.truncated.length ? show(hl.truncated) : null),
+      row(!hl.large.length, hl.large.length ? `${hl.large.length} very large skills (over ~5,000 tokens when loaded)` : 'No oversized skills', hl.large.length ? hl.large.slice(0, 4).map(x => nm(x.id) + ' ~' + x.tokens).join(', ') + '. Move detail into attached reference files.' : '', hl.large.length ? show(hl.large.map(x => x.id)) : null),
+    ];
+    return h('div', { class: 'hcard' }, h('div', { class: 'sec-h' }, 'Health'), ...rows);
+  }
   function issuesPanel() {
     const head = h('div', { class: 'p-head' }, h('div', { class: 'ttl', style: 'font-family:var(--sans)' }, 'Issues'), closeBtn());
     const body = h('div', { class: 'p-body' });
+    body.append(healthCard());
     if (!S.issues.length) body.append(h('div', { class: 'empty-state' }, h('div', { class: 'big' }, '✓'), 'No issues. The graph looks healthy.'));
     [['error', guided() ? 'Must fix' : 'Errors'], ['warn', guided() ? 'Should fix' : 'Warnings'], ['info', guided() ? 'Tips' : 'Info']].forEach(([sev, label]) => {
       const l = S.issues.filter(i => i.severity === sev); if (!l.length) return;

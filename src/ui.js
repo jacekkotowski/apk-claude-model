@@ -1200,9 +1200,26 @@
     if (!iss.length) return h('div', { class: 'empty-state' }, h('div', { class: 'big' }, '✓'), 'No issues for this node.');
     return h('div', null, iss.map(i => issueRow(i, { hideWhere: !i.edgeId })));
   }
+  // Health card: the overview of a graph (SGCore.health), each line with "show me" or a fix.
+  function healthCard() {
+    let hl; try { hl = C.health(S.project); } catch (e) { console.error(e); return h('div'); }
+    const nm = id => (node(id) || {}).name || '?';
+    const show = ids => { let i = 0; return h('button', { class: 'btn sm', onclick: () => { const id = ids[i++ % ids.length]; select({ kind: 'node', id }); centerOn(id); } }, ids.length > 1 ? 'Show next' : 'Show'); };
+    const row = (ok, text, sub, action) => h('div', { class: 'hrow' + (ok ? ' ok' : '') }, h('span', { class: 'hdot' }), h('div', { class: 'htx' }, h('div', null, text), sub ? h('div', { class: 'hintx' }, sub) : null), action || null);
+    const rows = [
+      row(true, `${hl.skills} skills and agents, ${hl.edges} arrows`, hl.entries.length ? 'Starting points: ' + hl.entries.map(nm).join(', ') : 'No starting point yet (a skill with arrows out and none in)', hl.entries.length ? show(hl.entries) : null),
+      row(!hl.unlinked.length, hl.unlinked.length ? `${hl.unlinked.length} not linked to anything` : 'Every skill is linked', hl.unlinked.length ? hl.unlinked.slice(0, 6).map(nm).join(', ') + (hl.unlinked.length > 6 ? ' …' : '') : '', hl.unlinked.length ? show(hl.unlinked) : null),
+      row(!hl.missingLinks, hl.missingLinks ? `${hl.missingLinks} links named in the text but not drawn` : 'All clear links are drawn', hl.unsureLinks ? `${hl.unsureLinks} more mentions are less sure (lists, tables)` : '', (hl.missingLinks || hl.unsureLinks) ? h('button', { class: 'btn sm primary', onclick: openSuggest }, 'Find links') : null),
+      row(!hl.similar.length, hl.similar.length ? `${hl.similar.length} pairs look alike to Claude` : 'Descriptions are distinct', hl.similar.length ? hl.similar.slice(0, 3).map(s => nm(s.a) + ' ~ ' + nm(s.b)).join('; ') + '. Claude may pick the wrong one: sharpen one description.' : '', hl.similar.length ? show([].concat(...hl.similar.map(s => [s.a, s.b]))) : null),
+      row(!hl.truncated.length, hl.truncated.length ? `${hl.truncated.length} descriptions cut off in Claude's skill list` : 'Descriptions fit Claude\'s skill list', hl.truncated.length ? hl.truncated.map(nm).join(', ') : '', hl.truncated.length ? show(hl.truncated) : null),
+      row(!hl.large.length, hl.large.length ? `${hl.large.length} very large skills (over ~5,000 tokens when loaded)` : 'No oversized skills', hl.large.length ? hl.large.slice(0, 4).map(x => nm(x.id) + ' ~' + x.tokens).join(', ') + '. Move detail into attached reference files.' : '', hl.large.length ? show(hl.large.map(x => x.id)) : null),
+    ];
+    return h('div', { class: 'hcard' }, h('div', { class: 'sec-h' }, 'Health'), ...rows);
+  }
   function issuesPanel() {
     const head = h('div', { class: 'p-head' }, h('div', { class: 'ttl', style: 'font-family:var(--sans)' }, 'Issues'), closeBtn());
     const body = h('div', { class: 'p-body' });
+    body.append(healthCard());
     if (!S.issues.length) body.append(h('div', { class: 'empty-state' }, h('div', { class: 'big' }, '✓'), 'No issues. The graph looks healthy.'));
     [['error', guided() ? 'Must fix' : 'Errors'], ['warn', guided() ? 'Should fix' : 'Warnings'], ['info', guided() ? 'Tips' : 'Info']].forEach(([sev, label]) => {
       const l = S.issues.filter(i => i.severity === sev); if (!l.length) return;

@@ -462,3 +462,12 @@ body.lib-open .zoomctl { left: 322px; }
 .sgh .chip { margin-left: 4px; }
 .sgs { margin-left: 23px; font-size: 11.5px; overflow-wrap: anywhere; }
 @media (max-width: 899px) { .sgctl { grid-template-columns: 1fr auto; } .sgctl .inp { grid-column: 1 / -1; order: 3; } }
+
+/* ================= health card ================= */
+.hcard { border: 1px solid var(--border); border-radius: 9px; padding: 4px 10px 8px; margin-bottom: 14px; background: var(--surface); }
+.hrow { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.hrow:last-child { border-bottom: 0; }
+.hrow .htx { flex: 1; min-width: 0; font-size: 12.5px; }
+.hrow .hintx { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.hdot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); flex: none; }
+.hrow.ok .hdot { background: var(--ok); }

@@ -2246,8 +2246,38 @@
     return Array.from(best.values()).sort((x, y) => (x.confidence === y.confidence ? 0 : x.confidence === 'high' ? -1 : 1) || cmpStr(x.fromName, y.fromName) || cmpStr(x.toName, y.toName));
   }
 
+  // ───────────────────────────── health ─────────────────────────────
+  // One overview of a graph for people cleaning it up. Pure; ids refer to project nodes.
+  // {entries:[ids], unlinked:[ids], similar:[{a,b,score}], large:[{id,tokens}], truncated:[ids],
+  //  missingLinks:n (clear Suggest-links proposals not added), unsureLinks:n, skills:n, edges:n}
+  function health(project) {
+    const p = normalizeProject(project);
+    const ix = index(p);
+    const units = p.nodes.filter((n) => isSkillLike(n) || n.type === 'agent');
+    const hasIn = new Set(), hasOut = new Set();
+    for (const e of p.edges) if (ix.byId.has(e.from) && ix.byId.has(e.to)) { hasOut.add(e.from); hasIn.add(e.to); }
+    const entries = units.filter((n) => hasOut.has(n.id) && !hasIn.has(n.id)).map((n) => n.id);
+    const unlinked = units.filter((n) => !hasOut.has(n.id) && !hasIn.has(n.id)).map((n) => n.id);
+    const toks = units.map((n) => ({ id: n.id, t: new Set(tokenize((n.description || '') + ' ' + (n.whenToUse || ''))) }));
+    const similar = [];
+    for (let i = 0; i < toks.length; i++) for (let j = i + 1; j < toks.length; j++) {
+      const a = toks[i].t, b = toks[j].t;
+      if (a.size < 4 || b.size < 4) continue;
+      let inter = 0; for (const x of a) if (b.has(x)) inter++;
+      const score = inter / (a.size + b.size - inter);
+      if (score >= 0.5) similar.push({ a: toks[i].id, b: toks[j].id, score: Math.round(score * 100) / 100 });
+    }
+    similar.sort((x, y) => y.score - x.score);
+    const bud = budgetP(p, ix);
+    const large = Object.entries(bud.bodyTokens).filter(([, t]) => t > 5000).map(([id, tokens]) => ({ id, tokens })).sort((a, b) => b.tokens - a.tokens);
+    const truncated = bud.perNode.filter((x) => x.truncated).map((x) => x.id);
+    const sug = suggestLinks(p);
+    return { skills: units.length, edges: p.edges.length, entries, unlinked, similar, large, truncated,
+      missingLinks: sug.filter((s) => s.confidence === 'high').length, unsureLinks: sug.filter((s) => s.confidence !== 'high').length };
+  }
+
   return {
-    suggestLinks,
+    suggestLinks, health,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,
