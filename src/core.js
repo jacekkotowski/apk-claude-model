@@ -1727,7 +1727,7 @@
     }
     groups.sort((a, b) => b.length - a.length);
 
-    const LCOL = COL_W + 40, LROW = ROW_H + 30, CARD_H = 84, GROUP_GAP = 90;
+    const LCOL = COL_W + 40, LROW = ROW_H + 70, CARD_H = 84, CARD_W = 210, GROUP_GAP = 110; // rows: 96 px between cards, room for arrow labels
     let yTop = y0;
     let maxL = 0;
     for (const g of groups) {
@@ -1760,7 +1760,7 @@
       }
       // 4. vertical positions: each node moves toward the mean of its neighbours, keeping order and spacing
       const isReal = (id) => ix.byId.has(id);
-      const gap = (a, b) => (isReal(a) && isReal(b) ? LROW : isReal(a) || isReal(b) ? (LROW + 36) / 2 : 36);
+      const gap = (a, b) => (isReal(a) && isReal(b) ? LROW : isReal(a) || isReal(b) ? (LROW + 48) / 2 : 48);
       const y = new Map();
       for (const ly of layers) { let acc = 0; ly.forEach((id, i) => { if (i) acc += gap(ly[i - 1], id); y.set(id, acc); }); }
       const place = (ly, nb) => {
@@ -1777,12 +1777,23 @@
         if (it % 2 === 0) for (let l = 1; l < L; l++) place(layers[l], up);
         else for (let l = L - 2; l >= 0; l--) place(layers[l], down);
       }
+      // column gaps follow the arrow labels that sit in them (kind word + condition): 100 px up to the full 170 px
+      const gapAfter = Array.from({ length: L }, () => 100);
+      for (const e of project.edges || []) {
+        if (!inG.has(e.from) || !inG.has(e.to) || lay(e.to) <= lay(e.from)) continue;
+        const c = String(e.condition || e.tool || '').trim();
+        const px = Math.round((14 + (c ? 3 + Math.min(c.length, 28) : 0)) * 6.4 + 56);
+        const l = lay(e.from);
+        gapAfter[l] = Math.min(LCOL - CARD_W, Math.max(gapAfter.at(l), px));
+      }
+      const colX = [0];
+      for (let l = 1; l < L; l++) colX.push(colX.at(l - 1) + CARD_W + gapAfter.at(l - 1));
       const realIds = g;
       const ymin = Math.min(...realIds.map((id) => y.get(id)));
       const ymax = Math.max(...realIds.map((id) => y.get(id)));
       for (const id of realIds) {
         const n = ix.byId.get(id);
-        n.x = snap(x0 + lay(id) * LCOL);
+        n.x = snap(x0 + colX.at(lay(id)));
         n.y = snap(yTop + y.get(id) - ymin);
       }
       yTop += ymax - ymin + CARD_H + GROUP_GAP;

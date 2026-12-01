@@ -242,7 +242,7 @@
     if (xs.length > 1 && min < 340) { const f = 340 / min; p.nodes.forEach(n => { n.x = snap10(n.x * f); }); }
     return p;
   }
-  function relayout(p, opts) { C.autoLayout(p, opts); return spread(p); }
+  function relayout(p, opts) { C.autoLayout(p, opts); return opts && opts.rootId ? spread(p) : p; } // core spaces columns itself
 
   /* ------------------------------------------------------------------ focus */
   function computeFocus() {
