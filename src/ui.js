@@ -335,7 +335,7 @@
   function updateCardDots() { cardEls.forEach((el, id) => { const n = node(id); if (n) paintDot(el, n); }); }
   function cardState(el, n) {
     const sel = S.sel && S.sel.kind === 'node' && S.sel.id === n.id;
-    el.classList.toggle('selected', !!sel);
+    el.classList.toggle('selected', !!sel || !!(S.multi && S.multi.has(n.id)));
     el.classList.toggle('draft', isSkillLike(n) && n.status === 'draft' || n.type === 'agent' && n.status === 'draft');
     el.classList.toggle('deprecated', n.status === 'deprecated');
     el.classList.toggle('dim', !matches(n));
@@ -467,7 +467,9 @@
     if (card && t.closest('.handle')) { g.type = 'connect'; g.nodeId = card.dataset.id; }
     else if (card) { g.type = 'card'; g.nodeId = card.dataset.id; const n = node(g.nodeId), p = posOf(n); g.ox = p.x; g.oy = p.y; }
     else if (edge) { g.type = 'edge'; g.edgeId = edge.dataset.id; }
+    else if (e.shiftKey) { g.type = 'box'; }
     else { g.type = 'pan'; g.tx0 = S.tx; g.ty0 = S.ty; }
+    g.add = e.shiftKey || e.ctrlKey || e.metaKey;
     gesture = g;
   }
   function onMove(e) {
@@ -483,6 +485,11 @@
     if (!g.moved && Math.hypot(dx, dy) > thr) g.moved = true;
     if (!g.moved) return;
     if (g.type === 'pan') { S.tx = g.tx0 + dx; S.ty = g.ty0 + dy; applyView(); wrap.classList.add('panning'); }
+    else if (g.type === 'box') {
+      const r = wrap.getBoundingClientRect();
+      if (!g.el) { g.el = h('div', { class: 'selbox' }); wrap.append(g.el); }
+      Object.assign(g.el.style, { left: Math.min(g.sx, e.clientX) - r.left + 'px', top: Math.min(g.sy, e.clientY) - r.top + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' });
+    }
     else if (g.type === 'card') {
       const n = node(g.nodeId); if (!n) return;
       if (!g.started) { g.started = true; if (!S.fpos) pushUndo(); }
@@ -507,7 +514,17 @@
     const g = gesture; gesture = null;
     if (!g || g.id !== e.pointerId) return;
     if (e.type === 'pointercancel') { endTmpEdge(); return; }
+    if (g.type === 'box') {
+      if (g.el) g.el.remove();
+      if (g.moved) {
+        const x0 = Math.min(g.sx, e.clientX), x1 = Math.max(g.sx, e.clientX), y0 = Math.min(g.sy, e.clientY), y1 = Math.max(g.sy, e.clientY);
+        const ids = []; cardEls.forEach((el, id) => { const b = el.getBoundingClientRect(); if (b.right > x0 && b.left < x1 && b.bottom > y0 && b.top < y1) ids.push(id); });
+        setMulti(ids, true);
+      }
+      return;
+    }
     if (g.type === 'card') {
+      if (!g.moved && g.add && !S.connect) { toggleMulti(g.nodeId); return; }
       if (!g.moved) { if (S.connect) finishConnect(g.nodeId); else if (g.ring) openSectionsFor(g.nodeId); else select({ kind: 'node', id: g.nodeId }); }
       else if (g.started && !S.fpos) { scheduleSave(); refreshIssues(); if (S.attach) { renderAll(); } }
     } else if (g.type === 'sat') {
@@ -611,7 +628,55 @@
     (ids || []).forEach(id => { const n = node(id), el = cardEls.get(id); if (n && el) fillCard(el, n); });
     scheduleSave(); refreshIssues(); updateToolbar();
   }
+  /* Multi-select (Shift/Ctrl-click a card, Shift-drag a box) → bulk edit panel. */
+  function setMulti(ids, add) {
+    const m = add && S.multi ? new Set(S.multi) : new Set();
+    if (add && !S.multi && S.sel && S.sel.kind === 'node') m.add(S.sel.id);
+    ids.forEach(id => m.add(id));
+    S.multi = m.size ? m : null;
+    if (S.multi && S.multi.size >= 2) { S.sel = null; S.panel = 'multi'; updateCardStates(); renderPanel(); updateToolbar(); }
+    else if (S.multi && S.multi.size === 1) { const id = [...S.multi][0]; S.multi = null; select({ kind: 'node', id }); }
+    else { S.multi = null; select(null); }
+  }
+  function toggleMulti(id) {
+    const m = S.multi ? new Set(S.multi) : new Set(S.sel && S.sel.kind === 'node' ? [S.sel.id] : []);
+    if (m.has(id)) m.delete(id); else m.add(id);
+    S.multi = null; setMulti([...m], false);
+  }
+  function multiPanel() {
+    const ids = [...(S.multi || [])].filter(id => node(id)), ns = ids.map(node);
+    const head = h('div', { class: 'p-head' }, h('div', { class: 'ttl', style: 'font-family:var(--sans)' }, `${ids.length} selected`), closeBtn());
+    const apply = (patch, what) => { pushUndo(); const ch = C.applyToMany(S.project, ids, patch); touch(ch); renderPanel(); toast(`${what} set on ${ch.length} of ${ids.length}.`, ch.length ? 'ok' : ''); };
+    const same = k => { const v = ns.map(n => n[k]); return v.every(x => x === v[0]) ? v[0] : undefined; };
+    const dom = h('input', { class: 'inp', value: same('domain') || '', placeholder: 'e.g. dp, film' });
+    const sel = (opts, cur) => { const s = h('select', { class: 'sel' }, ...opts.map(([v, l]) => { const o = h('option', { value: v }, l); if (v === cur) o.selected = true; return o; })); return s; };
+    const tier = sel([['', '—'], ['1', '1 (core)'], ['2', '2'], ['3', '3']], same('tier') == null ? '' : String(same('tier')));
+    const st = sel([['', '—'], ['draft', 'draft'], ['active', 'active'], ['deprecated', 'deprecated']], same('status') || '');
+    const tg = sel([['__', '—'], ['', 'project default'], ['portable', 'portable'], ['claude-code', 'Claude Code']], same('target') === undefined ? '__' : same('target'));
+    const field = (label, input, onApply) => h('div', { class: 'fld' }, h('div', { class: 'lb' }, label), h('div', { class: 'bulkrow' }, input, h('button', { class: 'btn sm', onclick: onApply }, 'Apply')));
+    const others = S.project.nodes.filter(n => !S.multi.has(n.id) && n.type !== 'parallel').sort((a, b) => a.name < b.name ? -1 : 1);
+    const to = sel([['', 'choose a node…']].concat(others.map(n => [n.id, n.name])), '');
+    const kind = sel([['REQUIRED', 'always uses (REQUIRED)'], ['OPTIONAL', 'sometimes uses (OPTIONAL)'], ['NEXT', 'then goes to (NEXT)']], 'OPTIONAL');
+    const addArrows = () => {
+      if (!to.value) { toast('Choose the node the arrows point to.'); return; }
+      pushUndo(); let n = 0; const bad = [];
+      ids.forEach(id => { const r = C.addEdge(S.project, id, to.value, kind.value); if (r.edge) n++; else bad.push(r.error); });
+      structureChanged(); toast(`${n} arrow(s) added` + (bad.length ? `; ${bad.length} skipped (${bad[0]})` : '') + '. Undo with Ctrl+Z.', n ? 'ok' : '');
+    };
+    const body = h('div', { class: 'p-body' },
+      h('p', { class: 'hintx' }, 'Shift- or Ctrl-click cards to add or remove them; Shift-drag on empty canvas to select a box. One Undo reverts each Apply.'),
+      h('div', { class: 'flist' }, ns.map(n => h('button', { class: 'fchip', onclick: () => toggleMulti(n.id) }, n.name, ' ×'))),
+      field('Domain', dom, () => apply({ domain: dom.value.trim() }, 'Domain')),
+      field('Tier', tier, () => tier.value && apply({ tier: Number(tier.value) }, 'Tier')),
+      field('Status', st, () => st.value && apply({ status: st.value }, 'Status')),
+      field('Target', tg, () => tg.value !== '__' && apply({ target: tg.value }, 'Target')),
+      h('div', { class: 'sec-h' }, 'Add an arrow from each'),
+      h('div', { class: 'bulkrow' }, kind, to, h('button', { class: 'btn sm primary', onclick: addArrows }, 'Add')),
+      h('div', { class: 'ftrail' }, h('button', { class: 'btn', onclick: () => setMulti([], false) }, 'Clear selection')));
+    return [head, body];
+  }
   function select(sel) {
+    if (sel && S.multi) S.multi = null;
     if (sel && sel.kind === 'node' && S.sel && S.sel.id !== sel.id) S.fileIdx = 0;
     if (!sel || sel.kind !== 'node' || (S.hl && S.hl.id !== sel.id)) S.hl = null;
     S.sel = sel;
@@ -974,14 +1039,15 @@
     if (el) { el.textContent = iss.length; el.className = 'cnt' + (iss.some(i => i.severity === 'error') ? ' e' : iss.some(i => i.severity === 'warn') ? ' w' : ''); el.hidden = !iss.length; }
   }
   function typeTag(type) { return h('span', { class: 'tag', style: '--tc:' + TS(type).color }, TS(type).label); }
-  function closePanel() { if (S.panel === 'issues' || S.panel === 'dry') S.panel = S.sel ? 'sel' : null; else { S.sel = null; S.panel = null; updateCardStates(); } renderPanel(); updateToolbar(); }
+  function closePanel() { if (S.panel === 'multi') { S.multi = null; S.panel = null; updateCardStates(); renderPanel(); updateToolbar(); return; } if (S.panel === 'issues' || S.panel === 'dry') S.panel = S.sel ? 'sel' : null; else { S.sel = null; S.panel = null; updateCardStates(); } renderPanel(); updateToolbar(); }
   function renderPanel() {
     if (!panelEl) return;
-    const open = S.panel === 'issues' || S.panel === 'dry' || (S.panel === 'sel' && S.sel);
+    const open = S.panel === 'issues' || S.panel === 'dry' || (S.panel === 'multi' && S.multi) || (S.panel === 'sel' && S.sel);
     panelEl.classList.toggle('open', !!open); document.body.classList.toggle('panel-open', !!open);
     if (!open) { panelEl.replaceChildren(panelGrip); return; }
     if (S.panel === 'issues') { panelEl.replaceChildren(panelGrip, ...issuesPanel()); return; }
     if (S.panel === 'dry') { panelEl.replaceChildren(panelGrip, ...dryPanel()); return; }
+    if (S.panel === 'multi') { panelEl.replaceChildren(panelGrip, ...multiPanel()); return; }
     if (S.sel.kind === 'edge') { const e = edgeOf(S.sel.id); if (!e) { S.sel = null; S.panel = null; return renderPanel(); } panelEl.replaceChildren(panelGrip, ...edgePanel(e)); return; }
     const n = node(S.sel.id); if (!n) { S.sel = null; S.panel = null; return renderPanel(); }
     panelEl.replaceChildren(panelGrip, ...nodePanel(n));

@@ -478,3 +478,6 @@ body.lib-open .zoomctl { left: 322px; }
 .ctips li.bad::before { content: '!'; color: var(--warn); }
 .csteps { margin: 4px 0; padding-left: 22px; font-size: 12.5px; }
 .csteps li { margin: 3px 0; overflow-wrap: anywhere; }
+.selbox { position: absolute; border: 1.5px dashed var(--accent); background: var(--accent-soft); pointer-events: none; z-index: 8; }
+.bulkrow { display: flex; gap: 6px; align-items: center; }
+.bulkrow .inp, .bulkrow .sel { flex: 1; min-width: 0; }

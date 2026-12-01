@@ -2276,8 +2276,30 @@
       missingLinks: sug.filter((s) => s.confidence === 'high').length, unsureLinks: sug.filter((s) => s.confidence !== 'high').length };
   }
 
+  // Bulk edit: set one or more simple fields on many nodes at once (mutates `project`).
+  // patch keys: domain, tier (number), status, target ('' = project default). Fields a node type does not
+  // have are skipped. Returns the ids actually changed.
+  const BULK_KEYS = { domain: (n) => isSkillLike(n) || n.type === 'agent', tier: isSkillLike, status: (n) => isSkillLike(n) || n.type === 'agent', target: isSkillLike };
+  function applyToMany(project, ids, patch) {
+    const want = new Set(ids || []), changed = [];
+    for (const n of project.nodes || []) {
+      if (!want.has(n.id)) continue;
+      let did = false;
+      for (const [k, v] of Object.entries(patch || {})) {
+        if (!BULK_KEYS[k] || !BULK_KEYS[k](n)) continue;
+        let val = v;
+        if (k === 'tier') { val = Number(v); if (!Number.isFinite(val)) continue; }
+        if (k === 'status' && !STATUSES.includes(val)) continue;
+        if (k === 'target' && !['', 'portable', 'claude-code'].includes(val)) continue;
+        if (n[k] !== val) { n[k] = val; did = true; }
+      }
+      if (did) changed.push(n.id);
+    }
+    return changed;
+  }
+
   return {
-    suggestLinks, health,
+    suggestLinks, health, applyToMany,
     FORMAT, NODE_TYPES, EDGE_KINDS, KIND_STYLE, TYPE_STYLE, PORTABLE_KEYS: [...PORTABLE_KEYS], BLOCK_BEGIN: BEGIN, BLOCK_END: END,
     uid, newProject, newNode, newEdge, normalizeProject, allowedKinds, addEdge,
     parseFrontmatter, emitFrontmatter, generateLines, generateBlock, applyBlock, stripBlock,

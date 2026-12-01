@@ -743,3 +743,16 @@ test('health: entries, unlinked, similar descriptions, missing links', () => {
   assert.equal(h.missingLinks, 0);
   assert.equal(h.skills, 4); assert.equal(h.edges, 1);
 });
+
+test('applyToMany sets domain, tier, status, target on many nodes; skips what a type lacks', () => {
+  const p = C.newProject({});
+  const a = C.newNode('skill', { name: 'aa-one' }), b = C.newNode('skill', { name: 'aa-two' }), g = C.newNode('agent', { name: 'aa-helper' }), c = C.newNode('connector', { name: 'db' });
+  p.nodes.push(a, b, g, c);
+  const ch = C.applyToMany(p, [a.id, b.id, g.id, c.id], { domain: 'dp', tier: 2, status: 'active', target: 'claude-code' });
+  assert.deepEqual(ch.sort(), [a.id, b.id, g.id].sort());
+  assert.equal(a.domain, 'dp'); assert.equal(b.tier, 2); assert.equal(a.target, 'claude-code');
+  assert.equal(g.domain, 'dp'); assert.equal(g.tier, undefined); assert.equal(g.target, undefined);
+  assert.equal(c.domain, undefined);
+  assert.deepEqual(C.applyToMany(p, [a.id], { status: 'nonsense' }), []);
+  assert.deepEqual(C.applyToMany(p, [a.id], { domain: 'dp' }), [], 'no change when already set');
+});
