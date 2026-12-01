@@ -1,0 +1,1373 @@
+{
+  "format": "skillgraph/1",
+  "project": {
+    "name": "Data pipeline (dp)",
+    "pluginName": "dp",
+    "version": "0.1.0",
+    "description": "",
+    "namespaceRefs": false,
+    "contextTokens": 200000,
+    "defaultTarget": "portable",
+    "writeTrackingMetadata": false
+  },
+  "nodes": [
+    {
+      "id": "n_0a5ddo",
+      "type": "skill",
+      "name": "case-scaffold-r",
+      "description": "Start an analytics case or take-home assignment in R/Quarto from the case_kit template (<projects>/case_kit) - scaffold.R, config.yml that describes files/keys/relations/event/funnel/thresholds, a generic intake report 01, numbered reports with gates, run_all.R driven by config, sentences built from data, a simulated-data test, deliverables in Polish for a non-analyst, optional SQL/Power BI. Use at the start of any new case (CSV/Excel data, questions from a brief, a deck or memo at the end), and whenever planning one.",
+      "x": 0,
+      "y": 480,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "case",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# case-scaffold-r\n\n## When to use\nA brief with business questions, raw data files, a presentation/memo as the deliverable.\nKit: `<projects>/case_kit` (README, prompts, templates). Reference case: `<projects>/retail-campaign-case`\n(branch `v2`). Older patterns: RD_ITC (DQ, Power BI tests), inline-numbers-case (inline numbers),\nsql-assessment-case (reader guide, SQL next to dplyr), github.com/jacekkotowski/2026evac (reading\nguides, trajectories, rule-based narration).\n\n## Steps\n1. **Read the brief and look at the data before planning**: row counts, keys, date range, value\n   domains, one R pass. Write what you found into `PLAN.md` as \"verify, don't assume\".\n2. **Scaffold:** `Rscript <projects>/case_kit/scaffold.R <dir> \"<name>\"` (refuses a non-empty\n   dir). Put CSVs in `data/raw`, describe them in `config.yml` (`pliki` keys/dates/allowed missing,\n   `relacje`, `zdarzenie`, `lejek`, `progi`), fill the `{{…}}` in CLAUDE.md / PLAN.md / README.md.\n3. **Gate 0:** `run_all.R` renders `01_dane` on the real data (counts, tests, gaps, funnel). Fix\n   config until it passes; log real issues in `reference/issue_log.csv` and DECISIONS.md.\n4. **Phases (PLAN.md table):** 01 data → `R/build_silver.R` + 02 time patterns → 03 the answers →\n   04 groups + prediction (only if they add a decision) → `R/wnioski.R` + 05 deck/memo → tests →\n   submission → (Power BI / SQL only if asked). One question per section, ~150 lines per report.\n   Each gate: stop, show screenshots/numbers, commit on a branch, wait for OK.\n5. Add each new step to `config.yml: kroki` (and deliverables to `wyniki`); `run_all.R` reads it.\n6. Write a `tests/scenariusze.R` with an effect and a no-effect scenario before the deck gate.\n\n## Conventions\n- Plot first, then one sentence with the number. Every title/sentence = `glue` + `case_when` on\n  thresholds from config (skill `findings-from-data-r`); recommendations are rules.\n- Every report: \"Jak czytać ten raport\" + contract table; every chart: \"Jak czytać wykres\".\n- Polish for Jacek: reports, deck, memo, chat answers; plain words checked by `reference/slownik.csv`.\n- Downstream steps read only silver/rds, never raw. Lean tidyverse/tidymodels, `|>`, `\\(x)`, `.by`.\n- Models: Sonnet executes phases; `.claude/agents/deep-analyst.md` (Opus) for design choices,\n  contradictions, unexplained anomalies, cluster/model specs, and a claims review before 03 and 05.\n\n## Pitfalls (each cost time before)\n- Too many reports and methods: v1 had 9 reports; the reviewer called it overkill. Cut to the\n  questions in the brief; move robustness to an appendix.\n- Findings written by hand from what you discovered do not survive new data. Encode them as checks.\n- Windows: multi-line `Rscript -e` segfaults (use files); Python text mode writes CRLF; regex\n  backslashes get eaten by shell heredocs/python strings: re-read R files with `\\\\.` after writing.\n- `quarto render --output-dir` deletes other outputs; a file outside the `_quarto.yml` render list\n  ignores `execute-dir: project`.\n- Bare locale names (\"Polish\") fall back to code page 1252; use `Polish_Poland.utf8`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "case-scaffold-r",
+          "description": "Start an analytics case or take-home assignment in R/Quarto from the case_kit template (<projects>/case_kit) - scaffold.R, config.yml that describes files/keys/relations/event/funnel/thresholds, a generic intake report 01, numbered reports with gates, run_all.R driven by config, sentences built from data, a simulated-data test, deliverables in Polish for a non-analyst, optional SQL/Power BI. Use at the start of any new case (CSV/Excel data, questions from a brief, a deck or memo at the end), and whenever planning one."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_pprxpb",
+      "type": "skill",
+      "name": "data-intake-report-r",
+      "description": "The first report of every data case - \"01 Dane, co przyszło\" - generic for any CSV files described in config.yml - rows per file (raw line count vs read), columns, date ranges, columns with missing values, a column profile, tests (nothing lost in type conversion, whitespace, unique keys, relations between files, missing only where allowed), a daily-rows chart that shows gaps, a funnel from all rows to rows used with the reason for every drop, issue log, typed bronze parquet. Use at the start of a case, when new data arrives, or when asked \"how many records, what was loaded\".",
+      "x": 380,
+      "y": 90,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "data",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# data-intake-report-r\n\n## When to use\nBefore any analysis. The reviewer of retail-campaign-case v1 missed \"how many records\" at ingestion;\nRD_ITC showed that readers silently trim whitespace (444 hidden \"Actual \" variants).\nTemplate: `case_kit/templates/reports/01_dane.qmd` (runs as is on any `config.yml: pliki`).\nCase-specific version: `retail-campaign-case/reports/01_dane.qmd` (adds \"where was the discount\").\n\n## Steps\n1. Describe files in `config.yml: pliki` (key, date columns, allowed missing) and `relacje`.\n2. Read every CSV as **text**, `trim_ws = FALSE`, `na = character()`; count raw lines with\n   `vroom::vroom_lines`; convert with `type_convert` and dates explicitly.\n3. **Files table**: rows, columns, date range, columns with missing values; assert raw lines =\n   rows read. Collapsible column profile (type, distinct, % missing, examples).\n4. **Tests** with `dq_check()` (one row per test, failing rows counted, nothing corrected): type\n   conversion lost nothing, no leading/trailing spaces, unique keys, relations hold, missing only\n   in allowed columns. Failures go to `reference/issue_log.csv` with a decision in DECISIONS.md.\n5. **Gaps chart**: rows per day of the main file, empty days marked red, event window shaded.\n6. **Case-specific meaning checks** (add to the case copy): what a price column means (per unit\n   or per line), what the real grain is (receipt = one line?), where the treatment actually is\n   (search the data, compare with config, stop if they differ).\n7. **Funnel** from `config.yml: lejek` (dplyr filter strings): bars with count, share and the\n   reason each step drops rows, labelled with which question uses that step.\n8. **Final controls table** per period (rows, rows/day, customers, % anonymous, revenue): numbers\n   to compare with another source. Write bronze parquet.\n\n## Conventions\n- Text from data: \"Żaden z 14 testów nie wykazał problemu\" / \"Nie przeszło 2 z 14 testów: …\".\n- Tables via `gt_pl()` (Polish separators, no wrapping numbers).\n\n## Pitfalls\n- IDs in scientific notation (\"6.6626062E7\"): read as text, convert, assert the conversion is exact.\n- \"null\" strings are not NA unless you say so.\n- `gt` default locale prints \"20 Nov 2025\" and \"20.0%\": pass `locale = \"pl\"`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "data-intake-report-r",
+          "description": "The first report of every data case - \"01 Dane, co przyszło\" - generic for any CSV files described in config.yml - rows per file (raw line count vs read), columns, date ranges, columns with missing values, a column profile, tests (nothing lost in type conversion, whitespace, unique keys, relations between files, missing only where allowed), a daily-rows chart that shows gaps, a funnel from all rows to rows used with the reason for every drop, issue log, typed bronze parquet. Use at the start of a case, when new data arrives, or when asked \"how many records, what was loaded\"."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_rph1d9",
+      "type": "skill",
+      "name": "dq-test-suite-r",
+      "description": "Run a catalogue of data-quality tests in R with a single dq_check() helper, grouped by quality dimension, and produce a missing-data summary and an issue log.",
+      "x": 2280,
+      "y": 220,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "dq",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# dq-test-suite-r\n\n## When to use\nCleaned tables need documented, quantified quality checks and an issue log for stakeholders.\n\n## Steps\n1. Build small derived tables for the tests that aren't row-level: coverage grids (`expand_grid` of expected keys + `left_join`), Actual/Plan pairs (`pivot_wider`) and key counts for uniqueness.\n2. Write every test as one `dq_check(data, id, dimension, table, description, condition, amount)` call, and stack them with `list_rbind(list(...))`.\n3. Use seven dimensions: Completeness, Uniqueness, Validity, Consistency, Referential, Coverage, Plausibility.\n4. Missing data gets a heat-tile plot (sheet × column, labelled counts) and a treatment table that sizes the money touched.\n5. Issue log columns: `issue_id, source, issue, rows_affected, amount_affected_lc, amount_affected_eur, impact, treatment, business_confirmation`. Sort by absolute EUR.\n\n## Conventions\n- `condition` is TRUE for a *failing* row. Use `%in% TRUE` so that NA counts as not failing.\n- Report amounts as absolute EUR. Show LC only when a single currency is affected, because LC summed across currencies means nothing.\n- Snapshot amounts come from the latest snapshot only and are never summed across snapshots.\n- Pull numbers into the issue log text from the results (`r(\"K05\")`). Never hardcode them.\n\n## Pitfalls\n- **`readr::read_csv` trims whitespace by default, just like readxl.** Reloading `*_raw` columns needs `trim_ws = FALSE`, or whitespace tests return 0.\n- A `*_raw` column exists for every row once any value changed. Test `raw != clean`, not `!is.na(raw)`.\n- `tibble::deframe` isn't attached by the tidyverse subset. Use `pull(value, name = key)`.\n- A credit total is negative, so sort the log by `abs()`.\n- Compare KPI scales against each other: a target several times the whole balance sheet is a data issue, so log it.\n\n## Snippet\n```r\ndq_check <- function(data, test_id, dimension, table, description, condition, amount = NULL) {\n  fail <- rlang::eval_tidy(rlang::enquo(condition), data) %in% TRUE\n  amt_q <- rlang::enquo(amount)\n  amt <- if (rlang::quo_is_null(amt_q)) NA_real_ else sum(abs(rlang::eval_tidy(amt_q, data)[fail]), na.rm = TRUE)\n  tibble(test_id, dimension, table, description, n_rows = nrow(data), n_failed = sum(fail),\n         pct_failed = n_failed / n_rows, amount_affected_eur = amt)\n}\n```\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "dq-test-suite-r",
+          "description": "Run a catalogue of data-quality tests in R with a single dq_check() helper, grouped by quality dimension, and produce a missing-data summary and an issue log."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_80bo09",
+      "type": "skill",
+      "name": "excel-to-star-r",
+      "description": "Read a messy multi-sheet Excel workbook in R with full traceability, standardise text, define table grain and split into dimension and fact tables.",
+      "x": 760,
+      "y": 300,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "excel",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# excel-to-star-r\n\n## When to use\nA raw multi-sheet Excel export must become a tidy star schema in R before analysis or BI modelling.\n\n## Steps\n1. Read each sheet with `read_excel(col_types = \"text\", trim_ws = FALSE)` and add `src_sheet` and `src_row` (Excel row = index + 1).\n2. Profile every column: NA count, distinct count, examples, and `x != trimws(x)` for whitespace.\n3. Standardise text with `str_squish`, and keep `<col>_raw` only when a value changed.\n4. Convert types explicitly. Excel dates arrive as serials, so use `as.Date(as.numeric(x), origin = \"1899-12-30\")`. Log non-blank values that fail to parse.\n5. Pick the master for each attribute (usually the customer master) and keep the facts' copies as `*_src` for the conflict check.\n6. Build the dims, then the facts. Write the grain as a comment and assert it with `check_grain()`.\n7. Write CSVs and reconcile rows and amounts from source to clean, with zero difference expected.\n\n## Conventions\n- A missing key gets an explicit member (\"Unassigned\", \"Unknown\") plus a `dq_*` flag, never NA in a dimension key.\n- Snapshot facts get a reporting date column and are documented as semi-additive.\n- An exact duplicate is kept and flagged; add `dup_seq` so the grain stays testable.\n- When the source uses non-ISO codes, keep the source code as the key and treat ISO as an assumption.\n\n## Pitfalls\n- **`readxl` trims whitespace by default.** Without `trim_ws = FALSE` the variants (\"Actual \", \"France \") are invisible during profiling.\n- Check whether document IDs actually persist across snapshots (`max snapshots per document`). If they don't, there's no invoice-level roll-forward; say so early.\n- Check that FX factors are plausible against the assumed currency before trusting the mapping.\n- Keep scratch scripts inside the project (a gitignored `scratch/`). Paths outside the working directory can trigger permission prompts.\n\n## Snippet\n```r\nread_sheet <- function(sheet, path) {\n  read_excel(path, sheet, col_types = \"text\", trim_ws = FALSE) |> clean_names() |>\n    mutate(src_sheet = sheet, src_row = row_number() + 1L, .before = 1)\n}\nstd_text <- function(data, cols) {          # squish; keep <col>_raw only if something changed\n  for (col in cols) { raw <- data[[col]]; clean <- str_squish(raw)\n    if (any(raw != clean, na.rm = TRUE)) data[[paste0(col, \"_raw\")]] <- raw\n    data[[col]] <- clean }\n  data\n}\n```\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "excel-to-star-r",
+          "description": "Read a messy multi-sheet Excel workbook in R with full traceability, standardise text, define table grain and split into dimension and fact tables."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_yb5cv4",
+      "type": "skill",
+      "name": "star-model-calendar-r",
+      "description": "Turn delivered fact and dictionary files (CSV) into a verified star schema in R - typed bronze parquet, column-meaning checks, grain discovery, a built calendar dim_date with campaign phases and holidays, study-group flags derived from the data, signed facts for returns, customer acquisition attributes, and small daily aggregates for all later steps. Use after ingest/DQ and before any analysis of a fact table with dictionaries.",
+      "x": 1140,
+      "y": 340,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "star",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# star-model-calendar-r\n\n## When to use\nData arrives as facts + dictionaries (transactions, customers, accounts, products) with no\ncalendar, and the questions compare periods or groups. Reference (v2): `retail-campaign-case/reports/01_dane.qmd`\n(intake) and `R/build_silver.R` (model as a plain script); template: `case_kit/templates`.\n\n## Steps\n1. **Ingest with explicit `col_types`**, `trim_ws = FALSE`, the source's NA token (`na = \"null\"`),\n   IDs as text first; convert and assert the conversion is exact (scientific-notation IDs!).\n   Reconcile row counts with the file line counts. Write bronze parquet.\n2. **Establish what each column means** with identities, not guesses: is a price per unit or per\n   line (`initial = round(qty × unit, 2)`), what the discount is (`final / initial`), is the margin\n   rate per product constant. Record each as a decision (D-xx).\n3. **Find the real grain.** If there is no receipt/basket id, count lines per customer × store ×\n   day; if ~1, a transaction *is* the receipt and basket questions reduce to price × quantity.\n4. **`dim_date`** from the earliest relevant date (e.g. first account) to the last fact: weekday,\n   ISO week, weekend, holidays (PL: 1.11, 11.11, 24–26.12), Black Friday, `phase`\n   (PRE/ACTION/POST), `day_rel` to the event start, PRE split into halves for a placebo.\n5. **`dim_product`**: treatment **derived from the data** (any discounted line) and checked\n   against the brief; extend to the whole category if the discount was category-wide;\n   `study_group` = treated / closest controls (same nature other sport, same sport other nature).\n6. **`dim_customer`** = customers ⨝ accounts (assert 1:1): age band, `acq_phase` of the sign-up,\n   first purchase date / category / store / was it a promo item, days to first purchase.\n7. **`fact_line`** with signed measures (`sign = -1` for returns): qty, value before/after\n   discount, discount, `margin_initial = initial × rate`, `margin_final = margin_initial − discount`.\n8. **Aggregates** (`agg_day` by date × store × category × identified; `agg_accounts` by date) so\n   later reports never touch millions of lines. `check_grain()` every table; reconcile totals with\n   bronze; write silver parquet.\n\n## Conventions (v2)\n- Build only the tables the reports read; a model step is a script (`R/build_silver.R`) run by\n  `run_all.R`, not a report. Treatment/products come from `config.yml` and report 01 checks them\n  against the data (stop if they disagree), so new data cannot silently change the definition.\n- Generator fingerprints are reported as a **check with a yes/no result** (report 02), not as an\n  assumption baked into later code.\n- A mermaid `erDiagram` of the model at the top of the model report.\n- Keep anonymous lines (NA customer) in facts; customer-level analysis uses identified lines and\n  tracks the identified share over time.\n\n## Pitfalls\n- Never multiply a line-total price by qty again.\n- Accounts that never buy are not customers: measure sign-ups and buyers separately.\n- Dictionaries can start before the facts (accounts created before the first transaction); purchases\n  of those accounts before the data start are unobservable.\n- Look for generator fingerprints (uniform quantities, identical rates across categories, 50/50\n  gender, no weekday rhythm) and say what they limit.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "star-model-calendar-r",
+          "description": "Turn delivered fact and dictionary files (CSV) into a verified star schema in R - typed bronze parquet, column-meaning checks, grain discovery, a built calendar dim_date with campaign phases and holidays, study-group flags derived from the data, signed facts for returns, customer acquisition attributes, and small daily aggregates for all later steps. Use after ingest/DQ and before any analysis of a fact table with dictionaries."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_7dgefv",
+      "type": "skill",
+      "name": "findings-from-data-r",
+      "description": "Write report, slide and email text that is computed from the numbers, not written by hand - Polish sentence functions (kierunek, zdanie_zmiana, efekt_netto, odmien, zakres), titles chosen by case_when on thresholds from config.yml, rule-based recommendations, \"Jak czytać\" reading guides, a contract table, plain-language rules and a jargon dictionary checked in run_all.R. Use whenever an analysis report, deck or memo states a conclusion, or when text \"sounds like AI\", uses meta language, or would not change if the data changed.",
+      "x": 1140,
+      "y": 1210,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "findings",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# findings-from-data-r\n\n## When to use\nAny sentence a reader sees: chart titles, bullets, verdicts, recommendations, email. The test:\n**if the data changed, would this sentence change?** If not, it is a hand-written finding.\nCode: `case_kit/templates/R/words.R`; reference: `retail-campaign-case/R/words.R`, `R/wnioski.R`;\norigin: 2026evac §9b (cluster narration) and §17 (executive summary).\n\n## Steps\n1. **Thresholds in `config.yml`** (`progi`: change 10%, separation, model lift, return-share\n   bands…). Never a number in an `if` inside a report.\n2. **Sentence functions** (`R/words.R`):\n   - `kierunek(rel, rodzaj)` → \"wzrosła / spadła / pozostała bez wyraźnej zmiany\" (Polish gender: m/f/n/pl);\n   - `zdanie_zmiana(co, przed, po, rodzaj, fmt)` → \"Paragon spadł: z 109,93 zł do 87,51 zł (−20%).\";\n   - `efekt_netto(...)` → change of the group minus change of the comparison, with a verdict;\n   - `rekomendacja_progowa(x, progi, teksty)`, `odmien(n, …)` (\"14 testów\"), `zakres(lo, hi)`.\n3. **Titles by rule:** `labs(title = case_when(netto >= tol ~ \"…lepiej…\", netto <= -tol ~ \"…gorzej…\",\n   TRUE ~ \"…tak samo…\"))`. Every clause of a title is checked: \"X spadł, a Y się nie zmienił\" needs\n   two conditions.\n4. **Text chunks** with `#| results: asis` + `#| echo: false`, `cat(glue::glue(...))`; lists built\n   as character vectors and `paste(collapse = \"\\n\")` (glue drops trailing newlines).\n5. **Reading guides:** report starts with \"Jak czytać ten raport\" (the questions) and a contract\n   table (population, unit, measure, comparison); each chart is preceded by `jak_czytac(\"…\")`\n   that says what the axes, line, band and colours mean and what to look for.\n6. **\"Co to znaczy:\"** after the numbers, one sentence of consequence chosen by `case_when`.\n7. **Deliverables** take sentences only from `R/wnioski.R` (one owner per sentence).\n8. **Jargon check:** `reference/slownik.csv` (word → plain replacement); `run_all.R` fails if a\n   word appears in visible html text.\n\n## Conventions (plain language)\n- Say what happened to the money or the customers, not what the method did: \"rabat nie zwiększył\n  sprzedaży\" instead of \"DiD estimate not significant\".\n- Name groups by behaviour (\"kupili tylko skarpety z rabatem\"), not by code (\"cluster 2\").\n- No adjectives the numbers do not support (\"ogromny\", \"znaczący\"); no meta language (\"w tej\n  sekcji przeanalizujemy\").\n- Every range in words: \"zakres od −5,4% do +3,7%\". Explain once what a range is.\n- A data caveat is a check with a result (\"Wynik sprawdzenia: TAK\"), with its consequence.\n\n## Pitfalls\n- `case_when` mixing glue and character can fail: wrap with `as.character()`.\n- A condition that uses `&&` on a possibly empty vector errors; compute the flag first.\n- Check every sentence of an email against the reports; v2 email had one claim (\"nie kupowali\n  innych produktów\") that no report computed.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "findings-from-data-r",
+          "description": "Write report, slide and email text that is computed from the numbers, not written by hand - Polish sentence functions (kierunek, zdanie_zmiana, efekt_netto, odmien, zakres), titles chosen by case_when on thresholds from config.yml, rule-based recommendations, \"Jak czytać\" reading guides, a contract table, plain-language rules and a jargon dictionary checked in run_all.R. Use whenever an analysis report, deck or memo states a conclusion, or when text \"sounds like AI\", uses meta language, or would not change if the data changed."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_rayi1s",
+      "type": "skill",
+      "name": "exec-deck-quarto-pl",
+      "description": "Build a short executive deck (pptx + revealjs) and a one-page memo (html + docx) in Polish with Quarto, where every title and sentence comes from one file of data-driven sentences (R/wnioski.R) - answer-first summary, one finding per slide, chart + 2-3 sentences, rule-based recommendations, jargon check, screenshot check, and the submission email (HTML that keeps bold when pasted) with described attachments. Use for the final deliverable of an analytics case for a director or manager.",
+      "x": 760,
+      "y": 1250,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "exec",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# exec-deck-quarto-pl\n\n## When to use\nThe analysis is done and saved as rds; a non-technical director needs answers and actions.\nReference (v2): `retail-campaign-case/R/wnioski.R`, `reports/05_prezentacja.qmd`, `05_notatka.qmd`,\n`output/zgloszenie/`. Templates: `case_kit/templates/reports/_wzorzec_prezentacja.qmd`, `_wzorzec_notatka.qmd`.\n\n## Steps\n1. **`R/wnioski.R`** reads the rds files and builds a list `w`: `werdykt` (one `case_when`), one\n   sentence per question (number + range + \"co to znaczy\"), `rekomendacje` (only those whose\n   condition holds). Deck and memo use only `w$…`, so they cannot contradict each other.\n2. **Deck** (6–9 slides): answer in short → one slide per question → balance/cost → who\n   reacted → recommendations → \"skąd te liczby\". Slide titles are inline R conditions\n   (`## \\`r if (...) \"…\" else \"…\"\\``). Columns: chart 62% + text 38%.\n3. **Memo**: one page, verdict first, three numbered answers, recommendations, one-line method.\n4. **Checks:** `sprawdz_zargon()` on the html (visible text only), `unzip -l deck.pptx` for slide\n   count and media, headless Chrome screenshots of `deck.html#/N` (title slide is `#/0`).\n5. **Submission** (`output/zgloszenie/`): numbered attachments (1 deck, 2 memo, 3 main report,\n   4 zip with detail reports), `mail.md` in plain Polish (short answers, recommendations, data\n   caveat, each attachment described), converted with `quarto pandoc mail.md -t html` into\n   `mail.html` (blank line before every list; subject line removed from the body) so bold and\n   lists survive copy-paste into Gmail/Outlook.\n\n## Conventions\n- Polish formatting: `fmt_mln()` → \"1,79 mln zł\", `fmt_pct()` → \"3,5%\", true minus \"−\".\n- Recommendations are actions with a number (\"koszt konta 5,33 zł przy wartości 1,87 zł\").\n- Every sentence in the email must exist in the reports; delete anything not computed.\n\n## Pitfalls\n- pandoc pptx moves text after an image to a new slide: use columns.\n- `theme: simple` breaks Polish diacritics in headings; use `white`.\n- Axis labels of two facets collide (\"przed kampaniąkampania\"): use short labels.\n- A recommendation repeated in two sources (report rule + deck rule) shows twice: keep one owner.\n- Jargon check on raw html flags CSS class names (\"bootstrap\"): strip tags first.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "exec-deck-quarto-pl",
+          "description": "Build a short executive deck (pptx + revealjs) and a one-page memo (html + docx) in Polish with Quarto, where every title and sentence comes from one file of data-driven sentences (R/wnioski.R) - answer-first summary, one finding per slide, chart + 2-3 sentences, rule-based recommendations, jargon check, screenshot check, and the submission email (HTML that keeps bold when pasted) with described attachments. Use for the final deliverable of an analytics case for a director or manager."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_h1t6oz",
+      "type": "skill",
+      "name": "case-sql-powerbi",
+      "description": "Deliver an R case also in SQL and/or Power BI when the brief asks for it - the silver layer as SQL (duckdb + dbplyr show_query, or hand-written SQL next to the dplyr version), golden values exported from R, a spec.md for the semantic model, then Power BI built via the powerbi-modeling MCP (skill r-to-powerbi-mcp) and every DAX measure tested against the R golden values. Use when a case says \"SQL\", \"Power BI\", \"DAX\", \"dashboard for the business\", or when results must be reproduced in a BI tool.",
+      "x": 1520,
+      "y": 140,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "case",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# case-sql-powerbi\n\n## When to use\nOnly when asked; R remains the reference implementation. Origins: RD_ITC (spec.md, golden values,\n`dax_tests.csv`, `compare_tests.R`, 30/30 tests on the first DAX run, TMDL in git),\nsql-assessment-case `03_sql_and_dplyr_part3.qmd` (each question as SQL with a window function +\nits dplyr twin), `medallion-silver` (dbplyr stages, generated SQL saved for readers).\n\n## Steps\n1. **SQL twin of silver:** load bronze parquet into duckdb (`duckdb::dbConnect()`, `tbl()` on\n   `read_parquet('data/bronze/x.parquet')`), write the same `build_silver` steps in dplyr and save\n   `show_query()` to `sql/silver.sql`; or write SQL by hand next to the dplyr code (A0 pattern:\n   CTEs, `LAG() OVER (PARTITION BY … ORDER BY …)`, comments with the grain). Assert both give\n   identical aggregates (`all.equal` on sorted tables).\n2. **Golden values** (`reference/golden_values.csv`: test_id, description, filter, value) from the\n   rds of reports 03/04 plus edge cases: no filter, one store, the event window only, a\n   blank-in → blank-out, a reconciliation total.\n3. **`powerbi/spec.md`** in plain words: tables and grain, relationships (many → one), the date\n   table, each measure's logic, which golden test checks it. Get it approved before building.\n4. **Build** with skill `r-to-powerbi-mcp` (connect, tables with explicit columns, relationships,\n   `MarkAsDateTable`, Calculate refresh, measures, one `EVALUATE UNION(ROW(...))` test query →\n   `dax_actuals.csv` → `compare_tests.R` with non-zero exit on failure, TMDL export to git).\n5. Report pages with skill `powerbi-report-pages-r` (generated from R, three levels + Data Quality):\n   the same questions and titles as the deck; thresholds as a parameter table so\n   titles can switch like `case_when` (DAX `SWITCH(TRUE(), …)`).\n\n## Conventions\n- Measures named in the audience's language; units in the name (\"Marża utracona [zł]\").\n- Polish culture-proof Power Query: `Number.FromText(x, \"en-US\")`, explicit date formats.\n\n## Pitfalls\n- Accepting the Power BI EULA is the user's decision: ask.\n- Without the Calculate refresh, queries fail with \"relationship needs to be recalculated\".\n- dbplyr: add `na.rm = TRUE` to aggregates; dates in duckdb compare as DATE, not text.\n\n## Production\nTo run the silver SQL on MS SQL Server (tables + Agent jobs, gold views, refresh order): `sqlserver-medallion-layers`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "case-sql-powerbi",
+          "description": "Deliver an R case also in SQL and/or Power BI when the brief asks for it - the silver layer as SQL (duckdb + dbplyr show_query, or hand-written SQL next to the dplyr version), golden values exported from R, a spec.md for the semantic model, then Power BI built via the powerbi-modeling MCP (skill r-to-powerbi-mcp) and every DAX measure tested against the R golden values. Use when a case says \"SQL\", \"Power BI\", \"DAX\", \"dashboard for the business\", or when results must be reproduced in a BI tool."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_8riqos",
+      "type": "skill",
+      "name": "r-to-powerbi-mcp",
+      "description": "Build a Power BI semantic model through the powerbi-modeling MCP server from an R-derived spec and test every measure against R golden values.",
+      "x": 3040,
+      "y": 300,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "r",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# r-to-powerbi-mcp\n\n## When to use\nR has produced reference values and a Power BI model must reproduce them independently, reading the raw source.\n\n## Steps\n1. Get `spec.md` approved first. It holds tables, grain, relationships and measure logic in plain words.\n2. `connection_operations ListLocalInstances` → `Connect`. Accepting the EULA is the **user's** decision; ask before calling `accept_eula`.\n3. Use `named_expression_operations Create` for parameters (`\"…\" meta [IsParameterQuery=true, Type=\"Text\", …]`), helper functions (`fn_ReadSheet`, `fn_Squish`, `fn_ToNumber`, `fn_ToDate`) and staging `src_*` queries. Named expressions are never loaded.\n4. Use `table_operations Create` with `mExpression` **and an explicit `columns` list** (sourceColumn + dataType). Create one table, refresh it, check its row count, then batch the rest.\n5. Run `relationship_operations Create` (all Many→One, OneDirection), then `MarkAsDateTable`, then `model RefreshWithXMLA Calculate`. Without the Calculate refresh, queries fail with \"relationship … needs to be recalculated\".\n6. Measures: hidden `_Base` EUR/LC measures, plus visible measures that switch on a disconnected `sel_currency` table.\n7. Tests: run one `EVALUATE UNION(ROW(\"test_id\",\"G01\",\"actual\",<expr>), …)` query, save the results to `dax_actuals.csv`, and compare them in R (`compare_tests.R` → `test_results.csv`, non-zero exit on failure).\n8. RLS: `security_role_operations Create` + `CreatePermissions` with a `LOOKUPVALUE(sec_user_map…, USERPRINCIPALNAME())` filter.\n9. `database_operations ExportToTmdlFolder` puts the model definition in git, even before the .pbip is saved.\n10. Next: the report pages, with skill `powerbi-report-pages-r` (Overview, By region, Detail, Data Quality, generated from R).\n\n## Conventions\n- Snapshot measures use `Latest Reporting Date = CALCULATE(MAX(fact[reporting_date]), ALLEXCEPT(fact, dim_date), fact[reporting_date] <= cap)`. ALLEXCEPT stops a customer or bucket filter from falling back to an older snapshot. The cap comes from a one-row table loaded from the M parameter, because DAX can't read M parameters.\n- A non-additive metric returns its value only when exactly one row matches: `IF(COUNTROWS(r) = 1, MAXX(r, value))`.\n- An LC measure returns BLANK when `DISTINCTCOUNT(currency) > 1`.\n- Make Power Query culture-proof: `Number.FromText(x, \"en-US\")` and `Date.ToText(d, [Format=\"MMM\", Culture=\"en-US\"])`.\n\n- The golden set must include edge cases: no date filter (must return the latest snapshot, not the sum), a past snapshot, LC for one company, an Unassigned member, a blank-in → blank-out metric, and the DQ exclusion amount.\n- Reconciliation proof: for each dimension, `SUMX(VALUES(dim[key]), <fact sum>) − <fact sum> ≈ 0`, and `COUNTROWS(FILTER(fact, ISBLANK(RELATED(dim[key]))))` = 0.\n\n## Pitfalls\n- Local Desktop **can't impersonate non-Windows UPNs**: \"not a properly formed account name\". Test the role alone (unmapped user → default deny) and evaluate the role's filter expression for each email in a plain query. Leave \"View as → Other user\" for a manual check in Desktop.\n- Columns expanded after `Table.Group` / `ExpandTableColumn` lose their types. Re-type them with `Table.TransformColumnTypes`.\n- `Excel.Workbook(..., null, true)` returns Excel-typed values: dates arrive as date/datetime and amounts as numbers. Convert defensively anyway.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "r-to-powerbi-mcp",
+          "description": "Build a Power BI semantic model through the powerbi-modeling MCP server from an R-derived spec and test every measure against R golden values."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_q9aa82",
+      "type": "skill",
+      "name": "powerbi-report-pages-r",
+      "description": "Generate the Power BI report pages of a .pbip project from an R script, in a three-level design that a manager can read - Overview (KPI cards, trend, distribution, result vs target), By region (slicers, breakdowns by region and owner, gap to target, ranked table with drill-through), Detail (one item, every row) - plus a Data Quality page, every page with the same header (title, how to read, reporting date, currency switch). Includes PBIR helpers, a template, and a check that every measure and column the pages use exists in the model. Use after the semantic model is built and its measures are tested (r-to-powerbi-mcp), when a case needs dashboards, or to rebuild report pages after the model changed.",
+      "x": 3420,
+      "y": 300,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "powerbi",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Power BI report pages from R\n\nProven in RD_ITC (Invoice to Cash): 4 pages, 52 visuals, generated by `powerbi/build_report.R`.\nThis skill is that builder made general. The helpers produce byte-identical pages to the original.\n\n## When\n- The model exists in `powerbi/<Name>.SemanticModel` and its measures match the R golden values\n  (skill `r-to-powerbi-mcp`). Pages come last: never lay out visuals on untested measures.\n- The project is saved as **.pbip** (PBIR report format). A .pbix must first be saved as .pbip in Desktop.\n\n## Design: four pages, three levels plus quality\nEvery page starts with `page_header()`: title + one sentence on how to read it, a reporting-date card,\na single-select switch (currency or scenario). The reader always knows date and units.\n\n1. **Overview** (general): is it good or bad, and is it getting better?\n   5-6 KPI cards in one row · trend by month (stacked by the main grouping) · distribution at the latest\n   date · result vs target on **one** axis · a \"How to read this page\" text box with the one caveat.\n2. **By region** (regional): where is it, who owns it?\n   slicers in one row · problem amount by region and by owner, sorted descending · gap to target ·\n   a ranked table of items that drills through to Detail.\n3. **Detail**: one item, every row behind the numbers, with the data-quality flags as columns.\n4. **Data Quality**: one card per issue type (parse errors must be 0) and a text box listing each\n   treatment with its decision id. Nothing is deleted; flagged rows stay traceable.\n\nRules: snapshot measures show the latest date, never a sum of months; percentages and amounts never\nshare an axis; every chart title says what is measured; caveats go on the page, not in an email.\n\n## Steps\n1. Write the layout into `powerbi/spec.md` (section \"Report layout\"): pages, visuals, fields, sorting.\n2. Copy `templates/build_report.R` to `powerbi/build_report.R`. Fill the `f` list with the exact\n   measure and column names from the model, then replace every TODO (titles, captions, caveats).\n3. Close Power BI Desktop. Run from the project root:\n   `\"C:/Program Files/R/R-4.6.1/bin/Rscript.exe\" powerbi/build_report.R`\n4. Check the fields (exits 1 and names the visual if anything is missing):\n   `Rscript ~/.claude/skills/powerbi-report-pages-r/scripts/check_fields.R powerbi/<Name>.Report/definition/pages powerbi/<Name>.SemanticModel/definition/tables`\n5. Open `powerbi/<Name>.pbip`, look at every page at 100 %, fix sizes in the script, re-run.\n\n## Watch out\n- Re-running replaces all pages. Small moves made by hand in Desktop are lost: put them in the script.\n- Desktop rewrites the files on save (newer schema version, fractional positions). That is fine; the\n  script stays the source.\n- Visual names restart at v001 on every page: call `start_page()` before each page.\n- Field names must match the model exactly (case, spaces, `%`): run step 4 every time.\n\n## Files\n- `scripts/pbir_helpers.R`: `M()`, `C()`, `visual()`, `card()`, `slicer()`, `textbox()`, `page_header()`,\n  `start_page()`, `write_report()`.\n- `templates/build_report.R`: the four pages with TODO fields and captions.\n- `scripts/check_fields.R`: pages vs model (TMDL) field check.\n- Reference implementation: `<projects>/RD_ITC/powerbi/build_report.R` and its `spec.md` §9.\n",
+      "files": [
+        {
+          "path": "scripts/check_fields.R",
+          "content": "# Check that every measure and column used by the report pages exists in the semantic model.\n# Usage (from the project root):\n#   Rscript check_fields.R <pages dir> <model tables dir>\n#   e.g. powerbi/ITC.Report/definition/pages powerbi/ITC.SemanticModel/definition/tables\n# Exits 1 and lists the missing fields, so a typo is caught before Power BI shows an empty visual.\nsuppressPackageStartupMessages(library(jsonlite))\nargs <- commandArgs(trailingOnly = TRUE)\npages_dir  <- if (length(args) >= 1) args[1] else stop(\"pages dir missing\")\ntables_dir <- if (length(args) >= 2) args[2] else stop(\"model tables dir missing\")\n\nunq <- \\(s) sub(\"^'(.*)'$\", \"\\\\1\", trimws(s))\n\n# model: table -> measures and columns, read from TMDL (\"table X\", \"measure 'Y' =\", \"column Z\")\nmodel <- list()\nfor (f in list.files(tables_dir, pattern = \"\\\\.tmdl$\", full.names = TRUE)) {\n  tl <- readLines(f, warn = FALSE, encoding = \"UTF-8\")\n  t  <- unq(sub(\"^table\\\\s+\", \"\", grep(\"^table\\\\s\", tl, value = TRUE)[1]))\n  ms <- unq(sub(\"\\\\s*=.*$\", \"\", sub(\"^\\\\s*measure\\\\s+\", \"\", grep(\"^\\\\s*measure\\\\s\", tl, value = TRUE))))\n  cs <- unq(sub(\"\\\\s*=.*$\", \"\", sub(\"^\\\\s*column\\\\s+\", \"\", grep(\"^\\\\s*column\\\\s\", tl, value = TRUE))))\n  model[[t]] <- list(Measure = ms, Column = cs)\n}\n\n# pages: every {Measure|Column: {Expression: {SourceRef: {Entity}}, Property}} in visual.json files\nused <- list()\nwalk <- function(x, where) {\n  if (!is.list(x)) return(invisible())\n  for (k in c(\"Measure\", \"Column\")) if (!is.null(x[[k]]$Property) && !is.null(x[[k]]$Expression$SourceRef$Entity))\n    used[[length(used) + 1]] <<- data.frame(kind = k, table = x[[k]]$Expression$SourceRef$Entity, field = x[[k]]$Property, where = where)\n  for (y in x) walk(y, where)\n}\nfor (f in list.files(pages_dir, pattern = \"^visual\\\\.json$\", recursive = TRUE, full.names = TRUE))\n  walk(fromJSON(f, simplifyVector = FALSE), sub(paste0(\"^\", pages_dir, \"/?\"), \"\", dirname(f)))\nused <- unique(do.call(rbind, used))\n\nok <- mapply(\\(k, t, p) !is.null(model[[t]]) && p %in% model[[t]][[k]], used$kind, used$table, used$field)\ncat(sprintf(\"Model: %d tables. Pages use %d distinct fields.\\n\", length(model), nrow(unique(used[c(\"kind\", \"table\", \"field\")]))))\nif (all(ok)) { cat(\"All fields exist in the model.\\n\"); quit(status = 0) }\nbad <- used[!ok, ]\ncat(\"Missing in the model:\\n\")\nfor (i in seq_len(nrow(bad))) cat(sprintf(\"  %s %s[%s]  (used in %s)\\n\", bad$kind[i], bad$table[i], bad$field[i], bad$where[i]))\nquit(status = 1)\n",
+          "kind": "",
+          "whenToLoad": "",
+          "vars": {}
+        },
+        {
+          "path": "scripts/pbir_helpers.R",
+          "content": "# Helpers that write Power BI report pages in PBIR format (the folder layout of a .pbip project).\n# Extracted from RD_ITC/powerbi/build_report.R, the Invoice to Cash case. Source this file from a\n# build_report.R, describe fields with M() / C(), lay out pages, then call write_report().\n# Power BI Desktop must be CLOSED while it runs; re-running replaces all pages.\nlibrary(jsonlite)\n\nVC    <- \"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json\"\nPAGE  <- \"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json\"\nPAGES <- \"https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json\"\n\n# ---- field + formatting helpers -------------------------------------------------------------\nref  <- \\(e) list(Expression = list(SourceRef = list(Entity = e)))\nM    <- \\(e, p) list(kind = \"Measure\", e = e, p = p)   # a measure: M(\"fact_sales\", \"Total Sales\")\nC    <- \\(e, p) list(kind = \"Column\",  e = e, p = p)   # a column:  C(\"dim_date\", \"year_month\")\nfld  <- \\(f) setNames(list(c(ref(f$e), list(Property = f$p))), f$kind)\nproj <- \\(f, name = NULL) {\n  out <- list(field = fld(f), queryRef = paste0(f$e, \".\", f$p), nativeQueryRef = f$p)\n  if (!is.null(name)) out$displayName <- name\n  out\n}\nlit  <- \\(v) list(expr = list(Literal = list(Value = v)))\nstr_ <- \\(s) lit(paste0(\"'\", s, \"'\"))\ntitle_obj <- \\(text) list(title = list(list(properties = list(show = lit(\"true\"), text = str_(text)))))\n\n# Visual names are v001, v002, ... within a page: call start_page() before building each page.\ncounter <- 0\nstart_page <- function() counter <<- 0\n\n# ---- visuals (positions in px on a 1920 x 1080 page) -----------------------------------------\nvisual <- function(type, x, y, w, h, roles = NULL, title = NULL, objects = NULL, sort = NULL) {\n  counter <<- counter + 1\n  v <- list(visualType = type)\n  if (!is.null(roles)) {\n    qs <- lapply(roles, \\(fields) list(projections = lapply(fields, \\(f) if (is.null(f$field)) proj(f) else f)))\n    v$query <- list(queryState = qs)\n    if (!is.null(sort)) v$query$sortDefinition <- list(sort = list(list(field = fld(sort$f), direction = sort$dir)))\n  }\n  if (!is.null(objects)) v$objects <- objects\n  if (!is.null(title)) v$visualContainerObjects <- title_obj(title)\n  list(`$schema` = VC, name = sprintf(\"v%03d\", counter),\n       position = list(x = x, y = y, z = counter, width = w, height = h, tabOrder = counter), visual = v)\n}\n\ntextbox <- function(x, y, w, h, lines) {   # lines: list of list(text, size, bold)\n  paras <- lapply(lines, \\(l) list(textRuns = list(list(value = l[[1]],\n    textStyle = c(list(fontSize = paste0(l[[2]], \"pt\")), if (isTRUE(l[[3]])) list(fontWeight = \"bold\"))))))\n  visual(\"textbox\", x, y, w, h, objects = list(general = list(list(properties = list(paragraphs = paras)))))\n}\ncard   <- \\(x, y, w, h, m, title) visual(\"card\", x, y, w, h, roles = list(Values = list(m)), title = title)\nslicer <- function(x, y, w, h, col, title, dropdown = TRUE, single = FALSE) {\n  obj <- list()\n  if (dropdown) obj$data <- list(list(properties = list(mode = str_(\"Dropdown\"))))\n  if (single) obj$selection <- list(list(properties = list(singleSelect = lit(\"true\"))))\n  visual(\"slicer\", x, y, w, h, roles = list(Values = list(col)), title = title, objects = if (length(obj)) obj)\n}\n\n# Shared page header: title + one-line \"how to read\", a reporting-date card, a single-select slicer\n# (currency, scenario, ...). Every page starts with it, so readers always know date and units.\npage_header <- function(title, subtitle, date_measure, switch_column, switch_title = \"Currency\") list(\n  textbox(20, 10, 1300, 90, list(list(title, 22, TRUE), list(subtitle, 11, FALSE))),\n  card(1340, 15, 260, 80, date_measure, \"Reporting date\"),\n  slicer(1620, 15, 280, 80, switch_column, switch_title, single = TRUE)\n)\n\n# ---- write ---------------------------------------------------------------------------------\n# pages: named list of list(name, displayName, visuals); root: <Report>.Report/definition/pages.\nwrite_report <- function(pages, root, active = pages[[1]]$name) {\n  unlink(list.files(root, full.names = TRUE), recursive = TRUE)\n  wj <- \\(x, path) { dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)\n    write_json(x, path, auto_unbox = TRUE, pretty = TRUE, null = \"null\") }\n  for (p in pages) {\n    wj(list(`$schema` = PAGE, name = p$name, displayName = p$displayName, displayOption = \"FitToPage\",\n            height = 1080, width = 1920), file.path(root, p$name, \"page.json\"))\n    for (v in p$visuals) wj(c(list(`$schema` = VC), v[-1]), file.path(root, p$name, \"visuals\", v$name, \"visual.json\"))\n  }\n  wj(list(`$schema` = PAGES, pageOrder = unname(vapply(pages, `[[`, \"\", \"name\")), activePageName = active),\n     file.path(root, \"pages.json\"))\n  cat(\"Wrote\", length(pages), \"pages,\", sum(lengths(lapply(pages, `[[`, \"visuals\"))), \"visuals\\n\")\n}\n",
+          "kind": "",
+          "whenToLoad": "",
+          "vars": {}
+        },
+        {
+          "path": "templates/build_report.R",
+          "content": "# Generates the Power BI report pages (PBIR) into powerbi/<Name>.Report/definition/pages.\n# Layout: powerbi/spec.md \"Report layout\". Run from the project root with Power BI Desktop CLOSED,\n# then open powerbi/<Name>.pbip. Re-running replaces all pages (manual tweaks made in Desktop are lost:\n# change them here instead).\n# Template from the skill powerbi-report-pages-r. Replace every TODO; keep the four-level structure.\nsource(file.path(Sys.getenv(\"USERPROFILE\"), \".claude/skills/powerbi-report-pages-r/scripts/pbir_helpers.R\"))\n\nroot <- \"powerbi/TODO_NAME.Report/definition/pages\"\n\n# ---- fields: every measure / column the pages use (names exactly as in the model) -----------\nFT <- \"TODO_fact_table\"\nf <- list(\n  # headline measures (page 1 cards)\n  kpi1 = M(FT, \"TODO Total\"), kpi2 = M(FT, \"TODO Problem amount\"), kpi3 = M(FT, \"TODO Problem %\"),\n  kpi4 = M(FT, \"TODO Result\"), kpi5 = M(FT, \"TODO vs Target %\"),\n  target = M(FT, \"TODO Target\"), gap = M(FT, \"TODO Gap\"),\n  latest = M(FT, \"TODO Latest Reporting Date\"),\n  # dimensions\n  month = C(\"dim_date\", \"year_month\"), group = C(\"TODO_dim\", \"TODO_bucket\"),\n  region = C(\"dim_TODO_region\", \"TODO_region\"), owner = C(\"dim_TODO_owner\", \"TODO_owner\"),\n  item = C(\"dim_TODO_item\", \"TODO_item_label\"), switch = C(\"TODO_selector\", \"TODO_view\"),\n  # detail columns (page 3 table)\n  id = C(FT, \"TODO_document_id\"), date = C(FT, \"TODO_date\"), amount = M(FT, \"TODO Total\"),\n  # data-quality measures (page 4 cards)\n  dq1 = M(FT, \"DQ TODO Parse Errors\"), dq2 = M(FT, \"DQ TODO Duplicates Excluded\"),\n  dq3 = M(FT, \"DQ TODO Unassigned\"), dq4 = M(FT, \"DQ TODO Missing Values\")\n)\nheader <- function(title, subtitle) page_header(title, subtitle, f$latest, f$switch, \"TODO Currency\")\n\npages <- list()\n\n# ---- 1. General: is it good or bad, and is it getting better? ------------------------------------\nstart_page()\npages$general <- list(name = \"Overview\", displayName = \"Overview\", visuals = c(\n  header(\"TODO Subject · Overview\", \"TODO one sentence: what is counted, at which date, in which units.\"),\n  list(\n    card(20, 115, 300, 140, f$kpi1, \"TODO Total\"),\n    card(335, 115, 300, 140, f$kpi2, \"TODO Problem amount\"),\n    card(650, 115, 300, 140, f$kpi3, \"TODO Problem %\"),\n    card(965, 115, 300, 140, f$kpi4, \"TODO Result\"),\n    card(1280, 115, 620, 140, f$kpi5, \"TODO vs target\"),\n    visual(\"columnChart\", 20, 275, 1180, 380, roles = list(Category = list(f$month), Series = list(f$group), Y = list(f$kpi1)),\n           title = \"TODO Total by month and group\", sort = list(f = f$month, dir = \"Ascending\")),\n    visual(\"clusteredBarChart\", 1220, 275, 680, 380, roles = list(Category = list(f$group), Y = list(f$kpi1)),\n           title = \"TODO Distribution at latest date\", sort = list(f = f$group, dir = \"Ascending\")),\n    visual(\"lineClusteredColumnComboChart\", 20, 675, 1180, 385,\n           roles = list(Category = list(f$month), Y = list(f$kpi4), Y2 = list(f$target), Tooltips = list(f$kpi5, f$gap)),\n           title = \"TODO Result vs target by month (one axis)\", sort = list(f = f$month, dir = \"Ascending\"),\n           objects = list(valueAxis = list(list(properties = list(secShow = lit(\"false\")))))),\n    textbox(1220, 675, 680, 385, list(\n      list(\"How to read this page\", 13, TRUE),\n      list(\"• TODO how the main number is defined.\", 10, FALSE),\n      list(\"• TODO what is excluded and why (see Data Quality).\", 10, FALSE),\n      list(\"⚠ TODO the one caveat a manager must know.\", 10, TRUE)))\n  )))\n\n# ---- 2. Regional: where is it, who owns it? -----------------------------------------------------\nstart_page()\npages$regional <- list(name = \"ByRegion\", displayName = \"By region\", visuals = c(\n  header(\"TODO By region\", \"Where is the problem, who owns it, who misses target? Use the slicers to focus.\"),\n  list(\n    slicer(20, 110, 440, 70, f$region, \"TODO Region\"),\n    slicer(475, 110, 440, 70, f$owner, \"TODO Owner\"),\n    visual(\"clusteredBarChart\", 20, 195, 620, 400, roles = list(Category = list(f$region), Y = list(f$kpi2)),\n           title = \"TODO Problem amount by region\", sort = list(f = f$kpi2, dir = \"Descending\")),\n    visual(\"clusteredBarChart\", 655, 195, 620, 400, roles = list(Category = list(f$owner), Y = list(f$kpi2)),\n           title = \"TODO Problem amount by owner (workload)\", sort = list(f = f$kpi2, dir = \"Descending\")),\n    visual(\"clusteredBarChart\", 1290, 195, 610, 400, roles = list(Category = list(f$region), Y = list(f$gap)),\n           title = \"TODO Gap to target by region\", sort = list(f = f$gap, dir = \"Ascending\")),\n    visual(\"tableEx\", 20, 610, 1880, 450, roles = list(Values = list(f$item, f$owner, f$kpi1, f$kpi2)),\n           title = \"TODO Items ranked by problem amount (right-click → Drill through → Detail)\", sort = list(f = f$kpi2, dir = \"Descending\"))\n  )))\n\n# ---- 3. Detail: one item, every row behind it ---------------------------------------------------\nstart_page()\npages$detail <- list(name = \"Detail\", displayName = \"Detail\", visuals = c(\n  header(\"TODO Detail\", \"Every row for one item at the latest date, with data-quality flags.\"),\n  list(\n    slicer(20, 110, 600, 80, f$item, \"TODO Item (search)\", single = TRUE),\n    card(640, 110, 400, 80, f$kpi1, \"TODO Total\"),\n    card(1055, 110, 400, 80, f$kpi2, \"TODO Problem amount\"),\n    visual(\"tableEx\", 20, 205, 1880, 855, roles = list(Values = list(f$id, f$date, f$group, f$amount)),\n           title = \"TODO Rows at latest date\", sort = list(f = f$date, dir = \"Descending\"))\n  )))\n\n# ---- 4. Data quality: what was flagged and how it is treated ---------------------------------\nstart_page()\npages$dq <- list(name = \"DataQuality\", displayName = \"Data Quality\", visuals = c(\n  header(\"Data Quality\", \"What was flagged in the source and how it is treated. Nothing is deleted.\"),\n  list(\n    card(20, 115, 450, 140, f$dq1, \"Parse errors (must be 0)\"),\n    card(490, 115, 450, 140, f$dq2, \"TODO Duplicates excluded\"),\n    card(960, 115, 450, 140, f$dq3, \"TODO Without owner\"),\n    card(1430, 115, 470, 140, f$dq4, \"TODO Missing values\"),\n    textbox(20, 275, 1880, 780, list(\n      list(\"Treatments (full issue log: reference/issue_log.csv)\", 14, TRUE),\n      list(\"• TODO one line per issue: what, how many, how it is treated, decision id.\", 11, FALSE)))\n  )))\n\nwrite_report(pages, root)\n",
+          "kind": "",
+          "whenToLoad": "",
+          "vars": {}
+        }
+      ],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "powerbi-report-pages-r",
+          "description": "Generate the Power BI report pages of a .pbip project from an R script, in a three-level design that a manager can read - Overview (KPI cards, trend, distribution, result vs target), By region (slicers, breakdowns by region and owner, gap to target, ranked table with drill-through), Detail (one item, every row) - plus a Data Quality page, every page with the same header (title, how to read, reporting date, currency switch). Includes PBIR helpers, a template, and a check that every measure and column the pages use exists in the model. Use after the semantic model is built and its measures are tested (r-to-powerbi-mcp), when a case needs dashboards, or to rebuild report pages after the model changed."
+        },
+        "tracked": false
+      },
+      "srcNoRes": [
+        "**RUN:** `scripts/check_fields.R`.",
+        "**RUN:** `scripts/pbir_helpers.R`.",
+        "**RUN:** `templates/build_report.R`. Execute it; do not read it into context unless it fails."
+      ]
+    },
+    {
+      "id": "n_pace2f",
+      "type": "skill",
+      "name": "powerbi-report-audit",
+      "description": "Open an existing Power BI report and explain how it is built - where the data comes from, what Power Query does to it, the model (tables, relationships), the measures (which patch data, which are unused), the report pages (visuals, titles, fields) - and give every table a layer verdict (bronze-fed / silver-fed / gold / helper) with the evidence, so reports that clean raw sources inside Power Query are found. Reads the .pbip files locally with an R script; a .pbix is first saved as .pbip or exported through the powerbi-modeling MCP. Use when asked to review, understand, document or take over existing Power BI reports, ETL or dashboards, or to check whether reports run on raw (bronze) data instead of a shared silver layer.",
+      "x": 1520,
+      "y": 490,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "powerbi",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Audit an existing Power BI report\n\nBuilt and tested on RD_ITC (Invoice to Cash): it finds the 5 tables that read the raw Excel and clean it\nin Power Query (10-19 cleaning steps each) and labels them **bronze-fed**. The result is a plain-language\npage, `audit.md`, plus CSV inventories.\n\n## 0. Company data stays local\nReports at work hold company data. Everything here runs on this machine: no upload, no web search with\nnames, paths or numbers from the report. Write the audit into the work folder, not into a public repo.\n\n## 1. Get the report as files (.pbip)\n- **.pbip already** (a folder with `<Name>.SemanticModel` and `<Name>.Report`): go to step 2.\n- **.pbix**: open it in Power BI Desktop → File → Save as → *Power BI project (.pbip)* (enable it under\n  Options → Preview features if it is missing). Save into a new folder; the .pbix is not changed.\n- **Only the model is needed, or Save as is blocked**: with the report open in Desktop, use the\n  powerbi-modeling MCP (skill `r-to-powerbi-mcp`): `connection_operations ListLocalInstances` → `Connect`,\n  then `database_operations ExportToTmdlFolder` into a new folder. Pages are not exported this way, so\n  describe them from screenshots.\n- **Report in the Power BI service only**: download the .pbix (File → Download this file), then as above.\n\n## 2. Run the audit\n```\n\"C:/Program Files/R/R-4.6.1/bin/Rscript.exe\" ~/.claude/skills/powerbi-report-audit/scripts/audit_report.R ^\n  \"<folder>/<Name>.SemanticModel/definition\" \"<folder>/<Name>.Report/definition/pages\" \"<folder>/audit\"\n```\n(The pages argument may be `\"\"` when only the model is there.)\n\nOutput in `audit/`:\n- `audit.md`: in short · tables with verdict and evidence · relationships · pages with titles · measures,\n  unused ones · what to do with bronze-fed tables.\n- `tables.csv` (sources, paths, cleaning steps, joins, calculated columns per table), `measures.csv`\n  (DAX, dependencies, data patches, used or not), `fields.csv` (every field on every visual), `pages.csv`.\n\n## 3. Read it with the user, then explain it\nGo through `audit.md` together and add what a script cannot know: what each page is *for*, who reads it,\nwhich numbers they trust. Explain in the general → regional → detailed order of the pages\n(skill `powerbi-report-pages-r` uses the same design).\n\n## How the layer verdict is decided\n| Verdict | Signs |\n|---|---|\n| **bronze-fed** | reads a raw file or source (Excel, CSV, folder, SharePoint, web) and has 3+ cleaning steps: types, trims, replaces, dedupe, unpivot, promote headers, error handling, helper functions like `fn_Squish` |\n| **silver-fed** | reads a database / lakehouse / dataflow table or view with at most 2 cleaning steps (renames, column selection) |\n| **gold** | groups or aggregates in Power Query with little cleaning |\n| **derived** | built from other tables of the same model (dimensions taken from a fact or customer table) |\n| **helper** | calendar, parameter, selector or typed-in tables |\n\nA bronze-fed report is not wrong by itself (RD_ITC is one on purpose), but the cleaning lives only in that\nreport. Two reports on the same source each clean it their own way and stop agreeing.\n\n## From findings to a fix (medallion skills)\n- Each cleaning step found becomes a named data-quality rule: `dq-test-suite-r`, `medallion-ingest-quality`.\n- The repeated cleaning per source becomes one shared silver table (grain, keys, typed columns):\n  `medallion-silver`. Reports then read silver with renames only and become silver-fed.\n- On SQL Server, that silver table is a stored-procedure-loaded table refreshed by SQL Server Agent, with\n  gold as views over it: `sqlserver-medallion-layers`.\n- Several reports: audit each into its own folder, then compare their `tables.csv` (same `paths`, different\n  `clean_steps`) to see which source is cleaned how many times. That list is the order for building silver.\n\n## Files\n- `scripts/audit_report.R`: the audit (TMDL + PBIR parser, layer rules, report writer).\n- Reference: `<projects>/RD_ITC/powerbi` (bronze-fed on purpose: built straight from the raw Excel).\n",
+      "files": [
+        {
+          "path": "scripts/audit_report.R",
+          "content": "# Audit one Power BI report saved as .pbip (TMDL model + PBIR report): where the data comes from, what\n# Power Query does to it, the model, the measures, the pages, and a layer verdict per table\n# (bronze-fed / silver-fed / gold / helper). Reads files only; nothing is sent anywhere.\n#\n# Usage (Rscript):\n#   audit_report.R <SemanticModel/definition dir> [<Report/definition/pages dir>] [<output dir>]\n# Writes <output dir>/audit.md and tables.csv, measures.csv, fields.csv, pages.csv.\nsuppressPackageStartupMessages(library(jsonlite))\nargs <- commandArgs(trailingOnly = TRUE)\nmodel_dir <- if (length(args) >= 1) normalizePath(args[1], \"/\", mustWork = TRUE) else stop(\"model definition dir missing\")\npages_dir <- if (length(args) >= 2 && nzchar(args[2])) normalizePath(args[2], \"/\", mustWork = TRUE) else NA\nout_dir   <- if (length(args) >= 3) args[3] else \"audit\"\ndir.create(out_dir, recursive = TRUE, showWarnings = FALSE)\n\nrd   <- \\(f) readLines(f, warn = FALSE, encoding = \"UTF-8\")\nind  <- \\(l) nchar(sub(\"^(\\t*).*$\", \"\\\\1\", l))\nunq  <- \\(s) sub(\"^'(.*)'$\", \"\\\\1\", trimws(s))\n# lines after i that belong to the block opened at line i (indent deeper than `min_extra` levels)\nblock <- function(L, i, min_extra = 2) {\n  base <- ind(L[i]); out <- character()\n  j <- i + 1\n  while (j <= length(L) && (trimws(L[j]) == \"\" || ind(L[j]) >= base + min_extra)) { out <- c(out, L[j]); j <- j + 1 }\n  trimws(paste(sub(\"^\\t+\", \"\", out), collapse = \"\\n\"))\n}\n\n# ---- 1. named expressions (parameters, functions, staging queries) ---------------------------\nex <- list()\nef <- file.path(model_dir, \"expressions.tmdl\")\nif (file.exists(ef)) {\n  L <- rd(ef)\n  for (i in grep(\"^expression\\\\s\", L)) {\n    nm   <- unq(sub(\"\\\\s*=.*$\", \"\", sub(\"^expression\\\\s+\", \"\", L[i])))\n    rest <- trimws(sub(\"^[^=]*=\", \"\", L[i]))\n    txt  <- if (nzchar(rest)) rest else block(L, i)\n    kind <- if (grepl(\"IsParameterQuery\\\\s*=\\\\s*true\", txt)) \"parameter\" else if (grepl(\"^\\\\(.*\\\\)\\\\s*(as [^=]+)?=>\", gsub(\"\\n\", \" \", txt))) \"function\" else \"query\"\n    ex[[nm]] <- list(name = nm, kind = kind, m = txt)\n  }\n}\n\n# ---- 2. tables: columns, measures, partitions ------------------------------------------------\ntabs <- list()\nfor (f in list.files(file.path(model_dir, \"tables\"), pattern = \"\\\\.tmdl$\", full.names = TRUE)) {\n  L <- rd(f)\n  tn <- unq(sub(\"^table\\\\s+\", \"\", grep(\"^table\\\\s\", L, value = TRUE)[1]))\n  t <- list(name = tn, columns = character(), calc_columns = list(), measures = list(), partitions = list())\n  for (i in grep(\"^\\tcolumn\\\\s\", L)) {\n    head <- sub(\"^\\tcolumn\\\\s+\", \"\", L[i]); cn <- unq(sub(\"\\\\s*=.*$\", \"\", head))\n    t$columns <- c(t$columns, cn)\n    if (grepl(\"=\", head)) { e <- trimws(sub(\"^[^=]*=\", \"\", head)); t$calc_columns[[cn]] <- if (nzchar(e)) e else block(L, i) }\n  }\n  for (i in grep(\"^\\tmeasure\\\\s\", L)) {\n    head <- sub(\"^\\tmeasure\\\\s+\", \"\", L[i]); mn <- unq(sub(\"\\\\s*=.*$\", \"\", head))\n    e <- trimws(sub(\"^[^=]*=\", \"\", head)); t$measures[[mn]] <- if (nzchar(e)) e else block(L, i, 2)\n  }\n  for (i in grep(\"^\\tpartition\\\\s\", L)) {\n    ptype <- trimws(sub(\"^.*=\\\\s*\", \"\", L[i]))\n    s <- grep(\"^\\t\\tsource\\\\s*=\", L); s <- s[s > i][1]\n    src <- if (!is.na(s)) { r <- trimws(sub(\"^\\t\\tsource\\\\s*=\", \"\", L[s])); if (nzchar(r)) r else block(L, s, 1) } else \"\"\n    t$partitions[[length(t$partitions) + 1]] <- list(type = ptype, m = src)\n  }\n  tabs[[tn]] <- t\n}\n\n# ---- 3. relationships --------------------------------------------------------------------------\nrels <- data.frame(from = character(), to = character(), active = logical())\nrf <- file.path(model_dir, \"relationships.tmdl\")\nif (file.exists(rf)) {\n  L <- rd(rf); starts <- grep(\"^relationship\\\\s\", L)\n  for (k in seq_along(starts)) {\n    seg <- L[starts[k]:(if (k < length(starts)) starts[k + 1] - 1 else length(L))]\n    g <- \\(key) trimws(sub(paste0(\"^\\t\", key, \":\\\\s*\"), \"\", grep(paste0(\"^\\t\", key, \":\"), seg, value = TRUE)[1]))\n    rels <- rbind(rels, data.frame(from = g(\"fromColumn\"), to = g(\"toColumn\"), active = !any(grepl(\"isActive:\\\\s*false\", seg))))\n  }\n}\n\n# ---- 4. Power Query analysis -----------------------------------------------------------------\nSRC_RE <- c(Excel = \"Excel\\\\.Workbook\", CSV = \"Csv\\\\.Document\", Folder = \"Folder\\\\.(Files|Contents)\", File = \"File\\\\.Contents\",\n  SQL = \"Sql\\\\.Databases?|Sql\\\\.Database\", ODBC = \"Odbc\\\\.\", OData = \"OData\\\\.Feed\", SharePoint = \"SharePoint\\\\.\",\n  Web = \"Web\\\\.Contents\", Fabric = \"Lakehouse\\\\.|Fabric\\\\.|PowerPlatform\\\\.Dataflows|PowerBI\\\\.Dataflows\",\n  Databricks = \"Databricks\\\\.\", Snowflake = \"Snowflake\\\\.\", Postgres = \"PostgreSQL\\\\.\", Oracle = \"Oracle\\\\.\",\n  Inline = \"#table\\\\s*\\\\(|Table\\\\.FromRows|Json\\\\.Document\\\\(Binary\\\\.Decompress\")\nCLEAN_RE <- c(type = \"Table\\\\.TransformColumnTypes\", transform = \"Table\\\\.TransformColumns\", replace = \"Table\\\\.ReplaceValue|Replacer\\\\.\",\n  trim = \"Text\\\\.Trim|Text\\\\.Clean|Text\\\\.Proper|Text\\\\.Upper|Text\\\\.Lower\", dedupe = \"Table\\\\.Distinct\",\n  filter = \"Table\\\\.SelectRows\", unpivot = \"Table\\\\.Unpivot\", pivot = \"Table\\\\.Pivot\", promote = \"Table\\\\.PromoteHeaders\",\n  remove = \"Table\\\\.RemoveColumns|Table\\\\.SelectColumns|Table\\\\.RemoveRows|Table\\\\.Skip\", fill = \"Table\\\\.FillDown|Table\\\\.FillUp\",\n  split = \"Table\\\\.SplitColumn|Splitter\\\\.\", convert = \"Number\\\\.From|Date\\\\.From|DateTime\\\\.From|Text\\\\.From\",\n  error = \"try .* otherwise|Table\\\\.RemoveRowsWithErrors|Table\\\\.ReplaceErrorValues\")\nSHAPE_RE <- c(join = \"Table\\\\.NestedJoin|Table\\\\.Join|Table\\\\.ExpandTableColumn\", append = \"Table\\\\.Combine\",\n  group = \"Table\\\\.Group\", addcol = \"Table\\\\.AddColumn\", rename = \"Table\\\\.RenameColumns\")\ncount_re <- \\(txt, res) vapply(res, \\(r) { m <- gregexpr(r, txt, perl = TRUE)[[1]]; if (m[1] == -1) 0L else length(m) }, 0L)\n\n# follow references to named expressions so a table's source shows through staging queries and helpers\nexpand_m <- function(txt, seen = character()) {\n  out <- txt\n  for (nm in names(ex)) if (!(nm %in% seen) && grepl(paste0(\"(^|[^A-Za-z0-9_#\\\"])\", gsub(\"([.])\", \"\\\\\\\\\\\\1\", nm), \"([^A-Za-z0-9_]|$)\"), txt, perl = TRUE)) {\n    seen <- c(seen, nm); out <- paste(out, expand_m(ex[[nm]]$m, seen), sep = \"\\n\")\n  }\n  out\n}\nlit_paths <- function(txt) {\n  p <- regmatches(txt, gregexpr('\"[A-Za-z]:\\\\\\\\[^\"]+\"|\"\\\\\\\\\\\\\\\\[^\"]+\"|\"https?://[^\"]+\"', txt))[[1]]\n  unique(gsub('\"', \"\", p))\n}\ntable_refs <- function(txt) names(tabs)[vapply(names(tabs), \\(n) grepl(paste0(\"(^|[^A-Za-z0-9_])\", n, \"([^A-Za-z0-9_]|$)\"), txt, perl = TRUE), TRUE)]\n\n# does the table's own query (with its staging queries, not via other tables) read a raw source?\nraw_src_own <- function(own) {\n  nonfn <- names(ex)[vapply(names(ex), \\(n) ex[[n]]$kind != \"function\", TRUE)]\n  txt <- own\n  for (n in nonfn) if (grepl(n, own, fixed = TRUE)) txt <- paste(txt, expand_m(ex[[n]]$m), sep = \"\\n\")\n  any(count_re(txt, SRC_RE[c(\"Excel\", \"CSV\", \"Folder\", \"File\", \"SharePoint\", \"Web\")]) > 0)\n}\ntrows <- list()\nfor (t in tabs) {\n  p <- if (length(t$partitions)) t$partitions[[1]] else list(type = \"\", m = \"\")\n  own <- p$m; full <- expand_m(own)\n  src <- names(SRC_RE)[count_re(full, SRC_RE) > 0]\n  cl_own <- count_re(own, CLEAN_RE); cl_all <- count_re(full, CLEAN_RE); sh_own <- count_re(own, SHAPE_RE)\n  uses_tables <- setdiff(table_refs(own), t$name)\n  helpers <- names(ex)[vapply(names(ex), \\(n) ex[[n]]$kind == \"function\" && grepl(n, full, fixed = TRUE), TRUE)]\n  is_dax <- p$type %in% c(\"calculated\") || grepl(\"^calculated\", p$type)\n  raw_src <- any(src %in% c(\"Excel\", \"CSV\", \"Folder\", \"File\", \"SharePoint\", \"Web\"))\n  n_clean <- sum(cl_all)\n  verdict <- if (is_dax || (!length(src) && !length(uses_tables) && grepl(\"^\\\\{|DATATABLE|GENERATESERIES|CALENDAR\", own))) \"helper (DAX/parameter table)\"\n    else if (grepl(\"List\\\\.Dates|Calendar\", own) && !raw_src) \"helper (calendar)\"\n    else if (length(uses_tables) && !raw_src_own(own)) \"derived from other tables\"\n    else if (\"Inline\" %in% src && length(src) == 1) \"helper (typed-in data)\"\n    else if (raw_src && n_clean >= 3) \"bronze-fed\"\n    else if (sh_own[[\"group\"]] > 0 && n_clean <= 2) \"gold (aggregated in Power Query)\"\n    else if (!raw_src && length(src) && n_clean <= 2) \"silver-fed\"\n    else if (length(uses_tables) && !length(setdiff(src, \"Inline\"))) \"derived from other tables\"\n    else if (n_clean >= 3) \"bronze-fed (cleans in Power Query)\"\n    else \"unclear\"\n  why <- c(if (length(src)) paste0(\"source: \", paste(src, collapse = \"+\")),\n           if (n_clean) paste0(n_clean, \" cleaning steps (\", paste(names(cl_all)[cl_all > 0], collapse = \", \"), \")\"),\n           if (length(helpers)) paste0(\"helpers: \", paste(helpers, collapse = \", \")),\n           if (length(uses_tables)) paste0(\"built from: \", paste(uses_tables, collapse = \", \")),\n           if (length(t$calc_columns)) paste0(length(t$calc_columns), \" calculated columns\"))\n  trows[[t$name]] <- data.frame(table = t$name, verdict = verdict, sources = paste(src, collapse = \"+\"),\n    paths = paste(lit_paths(full), collapse = \" | \"), clean_steps = n_clean, clean_in_table = sum(cl_own),\n    joins = sh_own[[\"join\"]], groups = sh_own[[\"group\"]], columns = length(t$columns), calc_columns = length(t$calc_columns),\n    measures = length(t$measures), built_from = paste(uses_tables, collapse = \",\"), evidence = paste(why, collapse = \"; \"))\n}\ntdf <- do.call(rbind, trows)\n\n# ---- 5. measures -------------------------------------------------------------------------------\nPATCH_RE <- c(blank = \"ISBLANK|COALESCE\", text = \"TRIM|SUBSTITUTE|UPPER|LOWER|CLEAN\", convert = \"VALUE\\\\(|DATEVALUE|CONVERT\\\\(\",\n  error = \"IFERROR|ISERROR\", hardcoded = '\"[A-Za-z][^\"]{2,}\"')\nmrows <- list()\nfor (t in tabs) for (mn in names(t$measures)) {\n  e <- t$measures[[mn]]\n  refs <- unique(gsub(\"^\\\\[|\\\\]$\", \"\", regmatches(e, gregexpr(\"(?<![A-Za-z0-9_'\\\\]])\\\\[[^\\\\]]+\\\\]\", e, perl = TRUE))[[1]]))\n  cols <- unique(regmatches(e, gregexpr(\"'?[A-Za-z0-9_ ]+'?\\\\[[^\\\\]]+\\\\]\", e))[[1]])\n  pt <- count_re(toupper(e), toupper(PATCH_RE[1:4])); names(pt) <- names(PATCH_RE)[1:4]\n  mrows[[length(mrows) + 1]] <- data.frame(table = t$name, measure = mn, chars = nchar(e), lines = length(strsplit(e, \"\\n\")[[1]]),\n    uses_measures = paste(refs, collapse = \", \"), uses_columns = paste(cols, collapse = \", \"),\n    patches = paste(names(pt)[pt > 0], collapse = \",\"), dax = gsub(\"\\n\", \" \", substr(e, 1, 300)))\n}\nmdf <- if (length(mrows)) do.call(rbind, mrows) else data.frame()\n\n# ---- 6. report pages --------------------------------------------------------------------------\nfields <- data.frame(kind = character(), table = character(), field = character(), page = character(), visual = character())\nprows <- list()\nif (!is.na(pages_dir)) {\n  pj <- file.path(pages_dir, \"pages.json\")\n  order <- if (file.exists(pj)) unlist(fromJSON(pj)$pageOrder) else list.dirs(pages_dir, recursive = FALSE, full.names = FALSE)\n  for (pg in order) {\n    pf <- file.path(pages_dir, pg, \"page.json\"); if (!file.exists(pf)) next\n    disp <- fromJSON(pf)$displayName %||% pg\n    vfs <- list.files(file.path(pages_dir, pg, \"visuals\"), pattern = \"^visual\\\\.json$\", recursive = TRUE, full.names = TRUE)\n    types <- character(); titles <- character()\n    for (vf in vfs) {\n      v <- fromJSON(vf, simplifyVector = FALSE); vt <- v$visual$visualType %||% \"?\"\n      types <- c(types, vt)\n      tt <- tryCatch(v$visual$visualContainerObjects$title[[1]]$properties$text$expr$Literal$Value, error = function(e) NULL)\n      if (!is.null(tt)) titles <- c(titles, gsub(\"^'|'$\", \"\", tt))\n      walk <- function(x) { if (!is.list(x)) return(invisible())\n        for (k in c(\"Measure\", \"Column\")) if (!is.null(x[[k]]$Property) && !is.null(x[[k]]$Expression$SourceRef$Entity))\n          fields <<- rbind(fields, data.frame(kind = k, table = x[[k]]$Expression$SourceRef$Entity, field = x[[k]]$Property, page = disp, visual = vt))\n        for (y in x) walk(y) }\n      walk(v)\n    }\n    tc <- sort(table(types), decreasing = TRUE)\n    prows[[pg]] <- data.frame(page = disp, visuals = length(vfs), types = paste0(names(tc), \" \", as.integer(tc), collapse = \", \"),\n      titles = paste(titles, collapse = \" | \"))\n  }\n}\n`%||%` <- function(a, b) if (is.null(a)) b else a\npdf_ <- if (length(prows)) do.call(rbind, prows) else data.frame()\nfields <- unique(fields)\n\n# unused: measures not on any page and not used by another measure\nused_m <- unique(c(fields$field[fields$kind == \"Measure\"], unlist(strsplit(mdf$uses_measures, \",\\\\s*\"))))\nif (nrow(mdf)) mdf$on_pages <- mdf$measure %in% fields$field[fields$kind == \"Measure\"]\nif (nrow(mdf)) mdf$unused <- !(mdf$measure %in% used_m) & !startsWith(mdf$measure, \"_\")\n\n# ---- 7. write -----------------------------------------------------------------------------------\nwrite.csv(tdf, file.path(out_dir, \"tables.csv\"), row.names = FALSE)\nwrite.csv(mdf, file.path(out_dir, \"measures.csv\"), row.names = FALSE)\nwrite.csv(fields, file.path(out_dir, \"fields.csv\"), row.names = FALSE)\nif (nrow(pdf_)) write.csv(pdf_, file.path(out_dir, \"pages.csv\"), row.names = FALSE)\n\nsrcs <- unique(unlist(lapply(tdf$paths[nzchar(tdf$paths)], \\(p) strsplit(p, \" \\\\| \")[[1]])))\nn_bronze <- sum(grepl(\"^bronze\", tdf$verdict))\nfacts <- tdf[!grepl(\"^helper\", tdf$verdict), ]\nmd <- c(\n  sprintf(\"# Power BI report audit: %s\", basename(dirname(model_dir))),\n  \"\", sprintf(\"Model: `%s`%s\", model_dir, if (!is.na(pages_dir)) sprintf(\"  \\nReport pages: `%s`\", pages_dir) else \"\"),\n  \"\", \"## In short\",\n  sprintf(\"- **%d tables**, %d relationships, **%d measures**, %d report pages with %d visuals.\",\n          nrow(tdf), nrow(rels), nrow(mdf), nrow(pdf_), if (nrow(pdf_)) sum(pdf_$visuals) else 0),\n  sprintf(\"- **Layer:** %d of %d data tables are **bronze-fed** (they read raw sources and clean them inside Power Query).\",\n          n_bronze, nrow(facts)),\n  if (n_bronze) \"  The cleaning lives in this report only. Another report on the same source repeats it, and the two can disagree.\" else NULL,\n  sprintf(\"- **Sources:** %s\", if (length(srcs)) paste0(\"`\", srcs, \"`\", collapse = \", \") else \"none found as literal paths (see tables)\"),\n  sprintf(\"- **Measures not used on any page or by another measure:** %d\", if (nrow(mdf)) sum(mdf$unused) else 0),\n  \"\", \"## Tables and their layer\",\n  \"| Table | Verdict | Evidence |\", \"|---|---|---|\",\n  sprintf(\"| `%s` | %s | %s |\", tdf$table, tdf$verdict, tdf$evidence),\n  \"\", \"## Relationships\",\n  if (nrow(rels)) sprintf(\"- `%s` → `%s`%s\", rels$from, rels$to, ifelse(rels$active, \"\", \" (inactive)\")) else \"- none\",\n  \"\", \"## Report pages\",\n  if (nrow(pdf_)) sprintf(\"- **%s**: %d visuals (%s)%s\", pdf_$page, pdf_$visuals, pdf_$types,\n                          ifelse(nzchar(pdf_$titles), paste0(\"  \\n  Titles: \", substr(pdf_$titles, 1, 400)), \"\")) else \"- no pages folder given\",\n  \"\", \"## Measures\",\n  sprintf(\"%d measures; %d longer than 5 lines; %d contain data patches (blank / text / conversion / error handling).\",\n          nrow(mdf), sum(mdf$lines > 5), sum(nzchar(mdf$patches))),\n  if (nrow(mdf) && any(mdf$unused)) c(\"\", \"Not used anywhere:\", sprintf(\"- `%s[%s]`\", mdf$table[mdf$unused], mdf$measure[mdf$unused])) else NULL,\n  \"\", \"## What to do with bronze-fed tables\",\n  \"Move the cleaning steps listed above out of Power Query into one shared silver table per source\",\n  \"(skill `medallion-silver`), turn each fix into a data-quality rule (skills `dq-test-suite-r`,\",\n  \"`medallion-ingest-quality`), and point every report at the silver table. Then reports agree by construction.\",\n  \"\", \"Files: `tables.csv`, `measures.csv`, `fields.csv`, `pages.csv` in this folder.\"\n)\nwriteLines(md, file.path(out_dir, \"audit.md\"), useBytes = TRUE)\ncat(sprintf(\"Audit written to %s: %d tables (%d bronze-fed), %d measures, %d pages.\\n\", out_dir, nrow(tdf), n_bronze, nrow(mdf), nrow(pdf_)))\n",
+          "kind": "",
+          "whenToLoad": "",
+          "vars": {}
+        }
+      ],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "powerbi-report-audit",
+          "description": "Open an existing Power BI report and explain how it is built - where the data comes from, what Power Query does to it, the model (tables, relationships), the measures (which patch data, which are unused), the report pages (visuals, titles, fields) - and give every table a layer verdict (bronze-fed / silver-fed / gold / helper) with the evidence, so reports that clean raw sources inside Power Query are found. Reads the .pbip files locally with an R script; a .pbix is first saved as .pbip or exported through the powerbi-modeling MCP. Use when asked to review, understand, document or take over existing Power BI reports, ETL or dashboards, or to check whether reports run on raw (bronze) data instead of a shared silver layer."
+        },
+        "tracked": false
+      },
+      "srcNoRes": [
+        "**RUN:** `scripts/audit_report.R`. Execute it; do not read it into context unless it fails."
+      ]
+    },
+    {
+      "id": "n_ecbgqr",
+      "type": "skill",
+      "name": "sqlserver-medallion-layers",
+      "description": "Put the bronze / silver / gold layers on Microsoft SQL Server for Power BI - which layer is a table, a plain view or an indexed view, how they refresh (SQL Server Agent jobs as the server's cron, stored procedures, incremental loads by load date, a data-quality log), why indexed (\"materialised\") views do not fit silver, what replaces Agent on Azure SQL Database, and the refresh order up to the Power BI dataset. Use when planning or building a production data layer on SQL Server, moving Power Query cleaning out of reports, choosing between views, indexed views and tables, or scheduling refreshes.",
+      "x": 1900,
+      "y": 330,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "sqlserver",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Bronze / silver / gold on SQL Server\n\nThe production form of the medallion pattern (our R/DuckDB skills: `medallion-ingest-quality`,\n`medallion-silver`) when the company's data lives in MS SQL Server and reports are in Power BI.\nPrototype the rules in R first (they are faster to test there); deploy them as SQL here.\n\n## Which object for which layer\n| Layer | Object | Refresh | Why |\n|---|---|---|---|\n| **Bronze** | tables `bronze.<source>`: data as received + `_load_id`, `_loaded_at`, `_source_file`, `_source_row` | load job (Agent, Power Automate drop → load) | never edited; the proof of what arrived |\n| **Silver** | **tables** `silver.<entity>` loaded by a stored procedure `silver.load_<entity>` | **SQL Server Agent** job, incremental by `_loaded_at` / load id | cleaning runs once, not per query; each run logs its checks; a failed run leaves yesterday's good data |\n| **Gold, light** | **plain views** `gold.<fact or dim>` over silver (star schema, renames, KPI columns) | none: always current | no copy to keep in step |\n| **Gold, heavy aggregates** | tables filled by a procedure right after silver; an **indexed view** only where its limits allow | same Agent job, next step | speed for big aggregates |\n| **Power BI** | import from `gold.*` (silver for detail pages) | scheduled refresh set **after** the Agent job ends | the report never reads bronze |\n\n## Why indexed views are not the silver layer\nSQL Server has no scheduled materialised view. An **indexed view** is kept up to date by the engine on\nevery write to its base tables (synchronously), and it forbids most cleaning:\n- not allowed: `ROW_NUMBER()` / window functions (dedupe), `DISTINCT`, outer joins, subqueries, `UNION`,\n  non-deterministic functions, references to other views;\n- required: `WITH SCHEMABINDING`, two-part names, `COUNT_BIG(*)` with `GROUP BY`, a unique clustered index first;\n- `TRY_CONVERT` and friends must be deterministic for the column type; messy text-to-date usually is not.\nUse one only for a gold aggregate over clean silver tables, and only after measuring that it is needed.\n\n## The silver load procedure (shape)\n1. Read new bronze rows since the last successful load (watermark table `meta.load_watermark`).\n2. Clean in set-based SQL: `TRIM`, `TRY_CONVERT`, code mapping tables, dedupe with `ROW_NUMBER()` over the\n   business key ordered by `_loaded_at DESC`.\n3. Run the checks (row counts in vs out, keys unique, required columns not null, values in range) and\n   write one row per check to `meta.dq_log` (run id, check, rows failing, severity).\n4. Hard failure → `THROW`, transaction rolled back, silver unchanged. Soft failure → rows kept, flagged\n   in `dq_*` columns, counted in the log.\n5. `MERGE` (or delete + insert for the affected keys) into `silver.<entity>`; move the watermark.\nThe rule list comes from the R prototype (`dq-test-suite-r`); `case-sql-powerbi` shows the SQL next to\nthe dplyr version and proves them identical.\n\n## Scheduling\n- **On-premises SQL Server / SQL Managed Instance:** SQL Server Agent job with steps bronze → silver → gold,\n  \"on failure: quit with failure\" + operator e-mail.\n- **Azure SQL Database (no Agent):** Elastic Jobs, Azure Data Factory / Fabric pipeline, or Power Automate\n  calling the procedures. Check which one the company already runs before choosing.\n- **Power BI:** dataset refresh scheduled a safe gap after the job usually ends, or triggered by the job\n  (Power Automate / REST) so it never refreshes half-loaded data.\n- **Uploads (Excel/CSV via OneDrive/SharePoint):** one landing folder per feed, a template, a check on\n  arrival (required columns, types) that rejects with a message; accepted files load into bronze.\n\n## Naming and repository\nSchemas `bronze`, `silver`, `gold`, `meta`. One file per object in git (`sql/silver/load_customer.sql`),\ndeployed by script, never edited in production by hand. Every report gets a Data Quality page reading\n`meta.dq_log` (skill `powerbi-report-pages-r`).\n\n## Related\nFind bronze-fed reports first: `powerbi-report-audit`. Model and measures on gold: `r-to-powerbi-mcp`.\nProposal written with this design: `<projects>/DP_platform_proposal`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "sqlserver-medallion-layers",
+          "description": "Put the bronze / silver / gold layers on Microsoft SQL Server for Power BI - which layer is a table, a plain view or an indexed view, how they refresh (SQL Server Agent jobs as the server's cron, stored procedures, incremental loads by load date, a data-quality log), why indexed (\"materialised\") views do not fit silver, what replaces Agent on Azure SQL Database, and the refresh order up to the Power BI dataset. Use when planning or building a production data layer on SQL Server, moving Power Query cleaning out of reports, choosing between views, indexed views and tables, or scheduling refreshes."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_wgnnt4",
+      "type": "skill",
+      "name": "quarto-decision-report",
+      "description": "Write Quarto reports for a mixed technical and non-technical audience: Why this matters callouts, folded code, takeaway chart titles, observation-impact-limitation-action insights.",
+      "x": 380,
+      "y": 1210,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "quarto",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# quarto-decision-report\n\n## When to use\nAn analysis must be readable by a manager (conclusions) and auditable by a reviewer (code).\n\n## Steps\n1. Use a Quarto `website` project with `code-fold: true` and html + docx formats. Keep an explicit `render:` list so README/PLAN `.md` files aren't rendered as pages.\n2. Every section opens with a `callout-note` titled \"Why this matters\": 2–3 plain sentences, no jargon.\n3. Chart titles state the takeaway and are computed from data with `sprintf()`. Units and the date go in the subtitle.\n4. Write insights in an `_insights.qmd` include (underscore = not rendered alone) with inline `r` values, in the format observation → impact → limitation → action.\n5. Render, then **open the PNGs** in `_site/.../figure-html/` and check for clipped titles, collisions and one-item legends.\n\n## Conventions\n- Never use dual axes. Two measures of different scale go in `facet_wrap(ncol = 1, scales = \"free_y\")`.\n- Ordered buckets use a single hue, light to dark. Single series get one accent colour, and the grid stays recessive.\n- Faceted bars with different categories per panel: build a `\"dim|name\"` factor and strip the prefix in `scale_y_discrete(labels = …)`. That avoids needing tidytext.\n- Keep titles to about 60 characters or they get clipped at the default width. Push the detail into the subtitle.\n- A working dump to a gitignored `scratch/` file from an `include: false` chunk is a cheap way to read the numbers before writing the insights.\n- **One-pager:** the analysis report `saveRDS()`s its results, and the one-pager only reads them, stopping with a clear message if the file is missing, so no number is computed twice. Use `format: typst` with a small margin and font for a guaranteed one-page PDF, then *read the PDF* to confirm the page count. Word output has no page control without a reference doc.\n- Every number in prose is inline `r`, never typed by hand. Hand-typed numbers drift after the first fix.\n\n## Pitfalls\n- System locale leaks into `%b` month names (for example Polish \"sty\"). Put `Sys.setlocale(\"LC_TIME\", \"C\")` in the helpers.\n- `count(name = col)` sets the *output* column name; it doesn't group by `col`.\n- Sanity-check KPI scales against each other. A target several times the whole AR book points to a data problem, not a performance finding.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "quarto-decision-report",
+          "description": "Write Quarto reports for a mixed technical and non-technical audience: Why this matters callouts, folded code, takeaway chart titles, observation-impact-limitation-action insights."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_oxq0sq",
+      "type": "skill",
+      "name": "simulation-test-r",
+      "description": "Prove that a case pipeline rewrites its conclusions when the data changes - simulate data in the raw file format with a known effect and with no effect, copy the project to a temp dir per scenario, run the whole run_all.R without Claude, read the saved results and sentences, and assert that the truth is recovered and the verdicts differ. Use before delivering any analysis whose text is generated from data, and when asked \"would this work on different data / without Claude\".",
+      "x": 1520,
+      "y": 1210,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "simulation",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# simulation-test-r\n\n## When to use\nAfter reports 01–05 exist. retail-campaign-case v1 failed the review because conclusions were written\nfrom what we discovered; v2's test showed the reports recover +13 190 vs true +13 500 sign-ups,\n+15,5% vs true +15% sales, and write \"no effect\" in the null scenario.\nEngine: `case_kit/templates/tests/test_symulacja.R`; scenarios: `tests/scenariusze.R`;\ngenerator: `R/simulate.R`. Full example: `retail-campaign-case/R/simulate.R`, `tests/test_symulacja.R`.\n\n## Steps\n1. **Generator** `symuluj_dane(katalog, …)` writes CSVs with the same names, columns, NA tokens\n   and types as `data/raw`. Make behaviour **natural** (e.g. purchases soon after sign-up), so the\n   data checks take the other branch than on artificial data.\n2. **Parameters with a known truth:** effect size(s) and a no-effect scenario; return the truth.\n3. **Scenarios + expectations** (`tests/scenariusze.R`): `scenariusze` list, `odczytaj()` (rds,\n   `w$werdykt` from `R/wnioski.R`), `oczekiwania(wyniki)` → tibble(test, wynik). Typical checks:\n   estimate within ±10% of truth; range above zero with effect; range covers zero without;\n   data-artifact check says NO; verdicts differ between scenarios.\n4. **Run** `Rscript tests/test_symulacja.R` (background; several minutes): each scenario is a copy\n   of config, R/, reference/, reports/*.qmd and run_all.R in a temp dir; `run_all.R` must pass.\n5. Record the result as a D-xx line and mention it in README and the submission.\n\n## Pitfalls\n- Shifting out-of-window events to the window edge creates a fake spike; drop them instead.\n- One-sided bootstrap (only the baseline resampled) gives false effects in the null scenario.\n- Thresholds: an effect \"counts\" only if the range excludes zero and it passes the practical\n  threshold; otherwise noise flips verdicts.\n- Sentences that assume an effect (\"o X więcej\", \"koszt konta\") must branch on its existence.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "simulation-test-r",
+          "description": "Prove that a case pipeline rewrites its conclusions when the data changes - simulate data in the raw file format with a known effect and with no effect, copy the project to a temp dir per scenario, run the whole run_all.R without Claude, read the saved results and sentences, and assert that the truth is recovered and the verdicts differ. Use before delivering any analysis whose text is generated from data, and when asked \"would this work on different data / without Claude\"."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_mloafb",
+      "type": "skill",
+      "name": "legible-model-checks-r",
+      "description": "Build a simple predictive model in R (glm or tidymodels) and show a non-analyst whether it helps - train/test split, a gain chart with the 10% and 50% points labelled, calibration by deciles with 90% intervals, the strongest feature in words with a check whether it is mechanical, and a rule that decides \"use the model / do not target\" from config thresholds. Optional ROC with marked cutoffs, train-vs-holdout stability and PSI drift (2026evac 03b). Use for churn, return, purchase or value models in a business case.",
+      "x": 1520,
+      "y": 1030,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "legible",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# legible-model-checks-r\n\n## When to use\n\"Can we predict who will come back / buy / churn?\" and the answer feeds a decision (whom to\ncontact). Origin: 2026evac `03a_modelling_lasso_A2`, `03b_diagnostics` (ROC with Youden point,\ncumulative gain with marked points, calibration deciles, train vs holdout, PSI). Reference:\n`retail-campaign-case/reports/04_grupy.qmd` part 3; older: `examples/churn_model.R`, skill `medallion-models`.\n\n## Steps\n1. **Population and target stated in plain words** (\"nowi klienci, którzy kupili w kampanii; czy\n   kupią ponownie do 13.12\"). Features known at prediction time only (no leakage).\n2. **Start simple:** `glm(binomial)` with named features; tidymodels + glmnet only if it beats it\n   on the test set (and then flip glmnet coefficient signs: it models the second level).\n3. **Split** 70/30 (random, or by time when the decision is about the future).\n4. **Gain chart:** units sorted by predicted chance; x = share contacted, y = share of positives\n   reached; diagonal = random; label the 10% and 50% points (\"10% klientów → 11% powracających\").\n5. **Calibration:** deciles of predicted chance vs observed rate with 90% binomial intervals and\n   the diagonal. If all predictions sit in a narrow range, say \"model daje wszystkim podobną szansę\".\n6. **Rule:** `pomaga <- top10 / 0.1 >= cfg$progi$model_pomaga`; titles and \"co to znaczy\" branch\n   on it (\"nie da się z góry wskazać, kto wróci: wysyłać do wszystkich albo do nikogo\").\n7. **Strongest feature** by |z| (or importance), named in Polish; if it is mechanical (e.g. sign-up\n   day under a fixed purchase budget, flagged by the time report's check), say it is not a\n   customer trait.\n\n## Conventions\n- Charts first, metrics in words; AUC only in the appendix, explained.\n- Save `pomaga`, `top10`, `top50`, calibration table to rds for `R/wnioski.R`.\n\n## Pitfalls\n- A model that is \"statistically significant\" can still be useless for targeting: judge by lift.\n- `coord_equal()` on a gain chart squeezes the subtitle in a narrow column; drop it.\n- Calibration y-axis rounding (\"22% 25% 28%\") hides small differences: use 1 decimal when needed.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "legible-model-checks-r",
+          "description": "Build a simple predictive model in R (glm or tidymodels) and show a non-analyst whether it helps - train/test split, a gain chart with the 10% and 50% points labelled, calibration by deciles with 90% intervals, the strongest feature in words with a check whether it is mechanical, and a rule that decides \"use the model / do not target\" from config thresholds. Optional ROC with marked cutoffs, train-vs-holdout stability and PSI drift (2026evac 03b). Use for churn, return, purchase or value models in a business case."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_3lz77w",
+      "type": "skill",
+      "name": "time-irregularities-r",
+      "description": "Find trend, weekly rhythm, holiday effects, step changes, anomalies and cohort effects in daily business series in R before measuring any intervention - growth decomposition (anonymous vs identified), indexed group comparison, trailing-baseline anomaly flags, step-change tables, sales by sign-up cohort, and tests for data-generating artifacts. Use whenever a campaign or event is evaluated on time-series data.",
+      "x": 1520,
+      "y": 0,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "time",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# time-irregularities-r\n\n## When to use\nBefore any effect estimate on daily data. The output decides the comparison design (DiD,\ncounterfactual) and the windows. Reference (v2): `retail-campaign-case/reports/02_sprzedaz.qmd` (4 questions,\none chart each, text from rules).\n\n## Steps\n1. **Where does the growth come from?** Split the main series by a structural dimension\n   (anonymous vs identified, store, category); fit slopes per phase. A flat component plus a\n   growing one is a strong hint (here: all growth from customers with accounts).\n2. **Indexed comparison of treated vs control groups** (PRE mean = 100) with the event shaded.\n   If the groups move together, a DiD is clean; if not, find out why first.\n3. **Weekday profile** relative to a centred 7-day mean, and holiday days vs neighbours.\n4. **Anomalies with a trailing baseline:** median and MAD of the previous 7 days, flag when\n   `|value / median − 1| > max(4 × noise, 10%)`. Centred windows absorb step changes, which is\n   exactly what an intervention produces.\n5. **Step-change table**: mean of 7 days before vs after each event date, per series.\n6. **Cohort view:** attribute each identified line to the phase in which the customer signed up;\n   a stacked area by cohort separates a campaign's lasting effect from other surges.\n7. **Test for mechanical artifacts** before telling a story: purchases per account by cohort,\n   position of purchases within each account's remaining window (uniform = generator placing a\n   fixed budget between sign-up and data end). Late surges and rising \"conversion\" of newer cohorts\n   can be pure artifacts.\n8. End with a takeaways table: observation → implication for the evaluation design (e.g. clean\n   POST window, no weekday terms needed).\n\n## Conventions (v2: a report for a non-analyst)\n- Four questions, one chart each: does it grow by itself? did the event move the inflow? does the\n  treated group move with its comparison (trajectory over 9 sub-periods: days as points, median\n  line, P25–P75 band, both groups on one panel)? does the end of the period look natural?\n- Step 7 ends with \"**Wynik sprawdzenia: TAK/NIE**\" from thresholds in `config.yml`, saved to\n  `sprawdzenia.rds`; later text (windows, caveats, recommendations) branches on it.\n- Weekday/anomaly/step tables only if they change a decision; otherwise leave them out.\n- `event_band()` shading with dates, `scale_x_days()`, titles chosen by `case_when` on the numbers.\n- Small multiples with `facet_wrap(ncol = 1, scales = \"free_y\")` for anomaly panels.\n\n## Pitfalls\n- A naive before/after on a trending series credits the event with the trend.\n- \"Pre-Christmas surge\" was the first story here and it was wrong: always test the mechanism.\n- Draw the treated line last so it is not hidden under controls.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "time-irregularities-r",
+          "description": "Find trend, weekly rhythm, holiday effects, step changes, anomalies and cohort effects in daily business series in R before measuring any intervention - growth decomposition (anonymous vs identified), indexed group comparison, trailing-baseline anomaly flags, step-change tables, sales by sign-up cohort, and tests for data-generating artifacts. Use whenever a campaign or event is evaluated on time-series data."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_rdfaxt",
+      "type": "skill",
+      "name": "promo-campaign-eval-r",
+      "description": "Evaluate a retail discount campaign in R for a non-analyst audience - acquisition as excess sign-ups with a range and account quality, receipt value (half-bar distribution before vs during), volume against similar untreated products (\"efekt netto\"), margin lost vs value of new accounts, break-even (rabat vs marża), a rule-based recommendation, plus optional reaction groups and a return model. Use when asked whether a campaign worked, how it affected new customers, basket/receipt value or margin, and what to do next time.",
+      "x": 1520,
+      "y": 320,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "promo",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# promo-campaign-eval-r\n\n## When to use\nA promotion with known dates and a discounted set of products, transactions and dictionaries.\nReference (v2): `retail-campaign-case/reports/03_odpowiedzi.qmd`, `04_grupy.qmd`, `R/wnioski.R`.\n\n## Steps\n1. **Design table** in the report's contract: question → what we measure → what we compare with.\n   The comparison must share the trend (similar products without the discount, usual daily rate\n   before the event). Windows from the time report (02).\n2. **New customers:** excess = event-days accounts − usual daily level × days; range with\n   `boot_excess()` (resample days from **both** periods); effect counts only if the range is above\n   zero **and** ≥ the change threshold. Chart: daily accounts, dashed usual level, shaded excess\n   with a \"+N kont\" label. Quality: share buying within h days by sign-up day (trajectory) vs the\n   accounts just before the event; share of discounted items in their purchases.\n3. **Receipt value:** with one product per receipt it is units × price. Half-bar (2026evac §12):\n   distribution of receipt values before (left) vs during (right), per group, labelled with mean\n   and median. Sentences: receipt change, units per receipt change, efekt netto vs untreated.\n4. **Volume:** `boot_ratio()` of daily treated/comparison ratio, event vs before; the same on\n   PRE late vs PRE early must be ≈ 0 (appendix \"jak pewne są te liczby\").\n5. **Margin and balance:** expected margin = PRE ratio × comparison margin; lost = expected −\n   actual (range by resampling PRE days); value per extra account = its margin on non-discounted\n   purchases; recovered share; cost per extra account vs value. If discount ≥ margin rate, no\n   volume can pay back: say it in one sentence.\n6. **Recommendation by rule** (`case_when` on recovered share, volume range, account effect).\n7. **Optional (report 04):** reaction groups (skill `trajectory-clusters-r`), types of campaign\n   accounts by rules (nothing bought / only discounted / bought and returned…), return model\n   (skill `legible-model-checks-r`), with the 2026evac return-share rule (≥60% / ≥35% / less).\n\n## Conventions\n- Save one rds per report (`odpowiedzi.rds`, `grupy.rds`) and build all deliverable text in\n  `R/wnioski.R`. Plain words: \"efekt netto\", \"ile byłoby bez kampanii\", \"zakres od–do\".\n\n## Pitfalls\n- A naive before/after credits the campaign with the trend (sales doubled here on their own).\n- Range from one side only (PRE) makes a no-effect campaign look significant by chance.\n- A plain cohort average flatters later cohorts when exposure differs; compare at equal horizon.\n- A feature can predict for mechanical reasons (sign-up day under a fixed purchase budget): say so.\n- v1 had DiD tables per control, placebo, glmnet value models and a `promo_net()` calculator: the\n  reviewer found it overkill and illegible. Keep one comparison per question.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "promo-campaign-eval-r",
+          "description": "Evaluate a retail discount campaign in R for a non-analyst audience - acquisition as excess sign-ups with a range and account quality, receipt value (half-bar distribution before vs during), volume against similar untreated products (\"efekt netto\"), margin lost vs value of new accounts, break-even (rabat vs marża), a rule-based recommendation, plus optional reaction groups and a return model. Use when asked whether a campaign worked, how it affected new customers, basket/receipt value or margin, and what to do next time."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_z2hd0t",
+      "type": "skill",
+      "name": "trajectory-clusters-r",
+      "description": "Group units by how they reacted over time and show whether the groups really separate - choice of unit (enough events per unit), 9 sub-periods before/during/after, reaction features (ratios during/before, after/before), k-means with k by silhouette, trajectory plots with a thick median line, a P25-P75 band and faint points (as in 2026evac), a separation scatter and a silhouette threshold, groups named from data and narrated by rules. Use for any clustering of time series or reaction segments, and whenever a reader cannot tell if clusters are distinct.",
+      "x": 1520,
+      "y": 630,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "trajectory",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# trajectory-clusters-r\n\n## When to use\n\"Who reacted to the campaign?\", \"are there customer/store types?\". Origin: 2026evac §9–§11\n(k-means on ACTION/PRE ratios, cluster roles from response/retention scores, median + P37.5–P62.5\nribbon, slope plots per metric). Reference: `retail-campaign-case/reports/04_grupy.qmd` part 1.\nFunctions: `plot_trajectory()`, `summ_band()`, `label_end()`, `podokres_of()` in `case_kit/templates/R`.\n\n## Steps\n1. **Choose the unit by data, not by habit.** Count events per unit per sub-period first. If most\n   units have 1–2 events (retail-campaign-case: 74% of customers bought once), customer curves are\n   zeros: use store × category, sign-up cohort, or customers above a minimum, and say why (D-xx).\n2. **Sub-periods:** `podokres_of()` cuts before/during/after into 3 equal blocks each (9 points);\n   rates per day so block lengths do not matter.\n3. **Features** (2026evac): ratios during/before and after/before of the measures that matter\n   (volume, price per line, value, visits), `log` or `log1p`, `scale()`; activation flags for\n   units with a zero base. Watch the arithmetic: compute ratios of sums before taking means.\n4. **k** from 2 to `k_max` (≤ n/3) by mean silhouette; keep the best; per-group silhouette.\n5. **Separation, shown two ways:** (a) scatter of units on the two main features coloured by\n   group (points far apart = separated), labels only for units outside the main group;\n   (b) trajectories of all groups on **one panel**: median per sub-period, P25–P75 band, faint\n   points; overlapping bands = not separated. Facet by measure (`patchwork`), not by group.\n6. **Name groups from data:** the group containing the treated units, the largest group\n   (\"większość\"), the rest \"grupa N\" with its members listed in text. Never \"Cluster 2\" in a title.\n7. **Narrate by rules:** per group, `kierunek()` of each measure; a small group whose difference to\n   the majority is below the threshold is \"przypadkowe wahania\"; silhouette below\n   `progi$silhouette_min` → \"nie dzielą się na wyraźne grupy\" (and fewer groups).\n\n## Conventions\n- Title from rule (\"Osobną grupę tworzą tylko produkty z rabatem: ta sama sprzedaż, niższa cena\").\n- N in the label (`pokaz_n = TRUE`) when units are entities; hide it when points are days.\n- x axis labelled with sub-period dates, borders \"przed / kampania / po\" from config.\n\n## Pitfalls\n- Clustering noise: in v2 the first try split off two small noisy units, not the treated ones;\n  a bug (price per line divided by days) created a fake group. Check every feature's table first.\n- A band of one unit is a line: report N.\n- Plots with all groups faceted separately hide the overlap; one panel shows it.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "trajectory-clusters-r",
+          "description": "Group units by how they reacted over time and show whether the groups really separate - choice of unit (enough events per unit), 9 sub-periods before/during/after, reaction features (ratios during/before, after/before), k-means with k by silhouette, trajectory plots with a thick median line, a P25-P75 band and faint points (as in 2026evac), a separation scatter and a silhouette threshold, groups named from data and narrated by rules. Use for any clustering of time series or reaction segments, and whenever a reader cannot tell if clusters are distinct."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_e8z4ls",
+      "type": "skill",
+      "name": "medallion-template",
+      "description": "Start or plan a new R + DuckDB + Parquet analytics project in the medallion style (events -> bronze -> silver entity x day -> gold features per entity x snapshot -> labels -> models -> explorer/analyses/dashboard/report), reusing the lake_medallions_template project (v2.0, each step a Quarto page that is the code). Use when the user wants a new lake, a behavioural feature layer, churn/segment/revenue models on event data, or asks \"how do we build this like the lake project\". Routes to the phase skills.",
+      "x": 0,
+      "y": 620,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Medallion template: the map\n\nA reference implementation exists: **github.com/jacekkotowski/lake_medallions_template**\n(locally the `RD_lake_medallions` checkout, branch `v2.0`; v1 = tag `v1.0`). Before writing\nanything, read its `CLAUDE.md`, `README.md` and skim `DECISIONS.md` (every trade-off, dated). Copy\nand adapt its files rather than writing from memory: the code is tested (285 expectations) and small.\n\n## Build order: one skill per phase\n| phase | skill | result | done when |\n|---|---|---|---|\n| 0 | `medallion-scaffold` | repo, renv, config split, the page runner, run log, tests, conventions | `run_tests.R` green on an empty pipeline |\n| 1 | `medallion-ingest-quality` | source interface (simulator / files / database, renamed at the door), bronze page with contracts, quality page, intake page | a rebuild lands bronze + `quality` |\n| 2 | `medallion-silver` | silver entity x day page: plain `summarise()` lines | golden silver test green |\n| 3 | `medallion-gold-features` | gold page: feature blocks by question, labels file, label views | no-leakage + hand-checked fixture tests green |\n| 4 | `medallion-models` | segment / churn / revenue / score pages with train- chunks | models saved, scores in gold, tests green |\n| 5 | `medallion-analyses` | analyses/ pages: campaign study, locations, dictionary, template, run status | pages render, required figures present |\n| 6 | `medallion-presentation` | measures.yml, explorer app, e-mailed dashboard, models report | every render check passes |\n\nPhases 0-3 are the lake; 4-6 sit on top. Each phase ends with green tests, a `DECISIONS.md`\nentry, and a commit only when the user asks.\n\n## The non-negotiables\n1. **The page is the code.** Each step is `steps/NN_<name>.qmd`: prose for people, chunks the\n   pipeline runs (`#| purl: false` = render only; `train-…` = training only). No parallel `R/`\n   implementation; `R/` holds only shared helpers.\n2. **Legible tidyverse:** dplyr verbs and `|>`, one idea per line, plain names. Features are plain\n   `summarise()` lines grouped by the question they answer, not a config compiler.\n3. **Config owns paths, dates, thresholds**; `config.yml` (machinery) + `domain.yml` (what is\n   analysed). **KPIs live once in `measures.yml`**; feature meanings in `feature_labels.csv`.\n4. **Leakage:** features use only days `<= snapshot_date`; labels are views, `NA` until observed.\n5. **Contracts are the hard gate** (stop the run); quality checks warn.\n6. **One writer:** `save_to_lake()` casts to contract types, checks, writes one folder per date.\n7. **The business's figures are listed** (`report.required_figures`) and a check fails when one is\n   missing. Never remove or replace a plot without a DECISIONS entry and the user's OK.\n8. **Determinism:** `hash()` in the simulator; `set.seed(cfg$models$seed)` in model pages.\n\n## Working style the user expects\n- Act autonomously inside the repo; commit only when asked; never push/merge `main` without the user.\n- Shell: plain `Rscript` / `quarto` / `git` from the project root, no `cd` prefixes.\n- Report outcomes plainly with the numbers (tests passed, checks PASS, sizes).\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-template",
+          "description": "Start or plan a new R + DuckDB + Parquet analytics project in the medallion style (events -> bronze -> silver entity x day -> gold features per entity x snapshot -> labels -> models -> explorer/analyses/dashboard/report), reusing the lake_medallions_template project (v2.0, each step a Quarto page that is the code). Use when the user wants a new lake, a behavioural feature layer, churn/segment/revenue models on event data, or asks \"how do we build this like the lake project\". Routes to the phase skills."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_riqi3v",
+      "type": "skill",
+      "name": "medallion-scaffold",
+      "description": "Phase 0 of a medallion lake project - create the repo skeleton - renv, config.yml + domain.yml, R/setup.R, step pages in steps/ run by a chunk runner (step_chunks, run_page, skip_step), the run log, scripts that exit non-zero, testthat with fixtures, golden outputs and a portability test, CLAUDE.md / DECISIONS.md / PLAN.md conventions. Use when starting a new lake-style R project or restructuring an existing one into numbered step pages.",
+      "x": 380,
+      "y": 440,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 0 · scaffold\n\nReference: lake_medallions_template — `R/setup.R`, `R/00_pipeline.R`, `R/00_lake.R`,\n`R/00_run_log.R`, `scripts/run_*.R`, `steps/_quarto.yml`, `tests/testthat/helper*.R`, `CLAUDE.md`.\n\n## Layout (plain RStudio project, not a package)\n```\nconfig/  config.yml domain.yml measures.yml feature_labels.csv contracts/*.yml\nsteps/   NN_<name>.qmd  _quarto.yml (website)  index.qmd  exercises.qmd\nanalyses/ *.qmd  _quarto.yml        apps/  dashboards/\nR/       setup.R 00_db.R 00_lake.R 00_contracts.R 00_run_log.R 00_pipeline.R + shared helpers\nscripts/ 00_install.R run_rebuild.R run_daily.R run_tests.R NN_<step>.R\ntests/testthat/   data/ (git-ignored: lake/, _meta/, models/)   archive/ (read-only)\n```\n\n## The runner (`R/00_pipeline.R`): the page is the code\n- `step_chunks(page)`: the page's chunks as tibble(label, render_only, code), read with\n  `read_lines()` (option parser: `str_match(..., \": *(\\\\S+)\")[, 2][1]`, NA when absent).\n- `step_code(page, train)`: every chunk except `#| purl: false`, and `train-…` chunks only when\n  training. `run_page(page, con, cfg, values, train)` evaluates them in a fresh environment holding\n  `con`, `cfg`, `params` and the values, and returns it (tests read its objects).\n- `step_run(name, con, cfg, from, to, train)` finds `steps/NN_<name>.qmd` and passes\n  `date_from`/`date_to`. `skip_step(\"why\")` signals class `step_skipped`; in a render it prints\n  the reason and sets `knitr::opts_chunk$set(eval = FALSE)` (not `knit_exit()`, which cuts the page).\n- `pipeline_run()` loops over `config: pipeline.steps` with a **`for` loop** (purrr hides which step\n  failed); `run_rebuild()`, `run_daily()` (catches up from the run log), `run_steps(..., train)`.\n- A page's setup chunk (`purl: false`) starts with `here::i_am(\"steps/<page>.qmd\")` (the\n  `_quarto.yml` in `steps/` would become `here()`'s root), sources `R/setup.R`, makes `con` and\n  dates for a render. Site options: `execute-dir: project`, `freeze: false`.\n\n## The rest\n- **renv** with `renv.lock`; `.renvignore` excludes rendered sites and private folders, or\n  `renv::status()` reports drift on every run.\n- **`R/setup.R`** is the only `library()` place for the pipeline; reads both configs\n  (`modifyList`), makes paths absolute, sources `R/[0-9][0-9]_*.R` and the helpers.\n- **Run log:** every step timed and appended to `data/_meta/runs.csv`, also on failure (`runs` view).\n- **Tests:** tiny lakes in `withr::local_tempdir()`; a hand-written 3-entity fixture whose values\n  are computed by hand; a small simulator; **golden outputs** of silver/gold/labels (regenerate\n  only for an intended change, with a DECISIONS entry); a portability test (no drive letters).\n  Analyses and the app are tested by running their code (`run_page`, `shiny::testServer`).\n- **Docs of record:** `CLAUDE.md` (rules, where things live, how to verify), `PLAN.md`,\n  `DECISIONS.md` (dated: what, why, numbers).\n\n## Gotchas\n- `cfg$x` partially matches: read config lists with `[[\"x\"]]`. YAML reads a bare `y:` as TRUE.\n- Shell heredocs mangle backslashes in R regexes; edit R files with an editor tool.\n- Windows: print `127.0.0.1` URLs (Chrome may try IPv6 for `localhost`).\n\n## Verify\n`Rscript scripts/run_tests.R` green; `Rscript scripts/run_rebuild.R` runs; `quarto render steps/`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-scaffold",
+          "description": "Phase 0 of a medallion lake project - create the repo skeleton - renv, config.yml + domain.yml, R/setup.R, step pages in steps/ run by a chunk runner (step_chunks, run_page, skip_step), the run log, scripts that exit non-zero, testthat with fixtures, golden outputs and a portability test, CLAUDE.md / DECISIONS.md / PLAN.md conventions. Use when starting a new lake-style R project or restructuring an existing one into numbered step pages."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_bcy8cf",
+      "type": "skill",
+      "name": "medallion-ingest-quality",
+      "description": "Phase 1 of a medallion lake - the source interface (deterministic simulator, CSV/Parquet files or a database via DuckDB ATTACH, column names mapped in config), bronze ingestion as a step page with lineage and YAML contracts as the hard gate, the partitioned lake writer, soft per-day data-quality checks, and an intake page that shows what arrived before loading. Use when building or changing ingestion, onboarding real data, adding a source kind, writing contracts, or adding quality checks.",
+      "x": 760,
+      "y": 440,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 1 · source, bronze, contracts, quality (steps 10, 12)\n\nReference: lake_medallions_template — `R/10_source*.R`, `steps/10_bronze.qmd`,\n`steps/12_quality.qmd`, `analyses/00_intake.qmd`, `R/00_lake.R`, `R/00_contracts.R`,\n`sql/simulator_events.sql`, `config/contracts/*.yml`, `tests/testthat/test-{bronze,source}.R`.\n\n## Source\n- `source_fetch()` dispatches on `source.kind` to `source_from_<kind>()` in `R/10_source_<kind>.R`.\n  Each ends with **`source_select(con, cfg, <reader>, from, to)`**, which renames the source's\n  columns to the contract's (`source.columns: {their_name: our_name}`) and filters the dates. A new\n  export with other names, or another entity id, needs no code.\n- Kinds: `simulator` (the one SQL file: a story in CTEs, every draw `hash(entity, day, name)`,\n  dirty data on purpose: duplicates, bad amounts, campaigns with a known boost, home stores);\n  `files` (CSV with the contract's types keyed by the source names, or Parquet); `database`\n  (DuckDB `ATTACH … (READ_ONLY)`: DuckDB/SQLite files, PostgreSQL/MySQL via extensions; the date\n  filter runs in the source).\n\n## Bronze (`steps/10_bronze.qmd`)\nDays wanted minus days loaded (`source.force_reload` reloads) → `source_fetch()` → lineage\n(`_batch_id`, `_ingest_ts`, `_source`, `event_date`) → `save_to_lake(mode = \"append\")`.\nAppend-only; silver deduplicates.\n\n## Writer and contracts\n`save_to_lake(rows, cfg, layer, dataset, mode, prefix, extra_columns)`: compute once, **cast to the\ncontract's types**, `contract_check()` (shape, types, not null, allowed, min/max, unique key; every\nviolation at once, class `contract_error`), then `COPY … PARTITION_BY`. Rewriting a date replaces\nits folder. Every lake dataset, model outputs included, has a contract.\n\n## Quality (`steps/12_quality.qmd`, soft)\n**One `summarise()` line per check** over a day's bronze (events, customers, duplicate share, bad\namount share, missing tier/channel share), limits in `quality.limits` (`max`, `min`, or\n`max_factor` against the median of the same weekday over `baseline_weeks`). Written to\n`meta/quality`; warns, never stops. A check without a limit is measured but not judged.\n\n## Intake (`analyses/00_intake.qmd`): look before loading\nThrough the same `source_fetch()`: size and days (gaps in red), each contract column with its\nsource name, type and missing share, values of the text columns, what the contract would reject\n(the contract minus lineage, `contract_check` in `tryCatch`), duplicates, a one-line verdict.\n\n## Gotchas\n- The project's own `sql_render()` can mask dbplyr's: keep a source query's SQL in a variable.\n- A dirty simulator makes quality warn on every rebuild: say so, don't \"fix\" it.\n- Our contacts are not customer activity: NULL store, out of `n_events`.\n\n## Verify\nRenamed CSV and a renamed table in an attached DuckDB file give the fixture's rows; the intake page\nreports a broken export; a contract test lists every violation.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-ingest-quality",
+          "description": "Phase 1 of a medallion lake - the source interface (deterministic simulator, CSV/Parquet files or a database via DuckDB ATTACH, column names mapped in config), bronze ingestion as a step page with lineage and YAML contracts as the hard gate, the partitioned lake writer, soft per-day data-quality checks, and an intake page that shows what arrived before loading. Use when building or changing ingestion, onboarding real data, adding a source kind, writing contracts, or adding quality checks."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_c7fity",
+      "type": "skill",
+      "name": "medallion-silver",
+      "description": "Phase 2 of a medallion lake - silver \"entity x day\" as a Quarto step page of plain dplyr stages (clean, deduplicate, one summarise line per daily measure, tier rank, day flags) run by dbplyr in DuckDB, with its contract, the generated SQL shown on the page and golden tests. Use when building silver, adding a daily measure (count, sum, distinct, end-of-day state, flag), or porting SQL transforms to dbplyr.",
+      "x": 1140,
+      "y": 590,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 2 · silver: aggregation 1 (step 20)\n\nReference: lake_medallions_template — `steps/20_silver.qmd`, `silver:` thresholds in\n`config/domain.yml`, `config/contracts/customer_day.yml`, `tests/testthat/test-silver.R`.\n\n## Shape\nOne row per entity per day with at least one event; nothing looks across days. The page's sections:\n1. bronze rows of the days → 2. **clean** (unusable amounts to NULL) → 3. **deduplicate** (latest\ndelivery of each `event_id` wins: `window_order(desc(_ingest_ts), desc(_batch_id)) |>\nfilter(row_number() == 1)`) → 4. **per day**: one `summarise()` line per measure → 5. tier rank and\n**flags** → `save_to_lake()`.\n\n## Section 4 reads like a list of definitions\n```r\nn_events    = sum(event_type != \"campaign_contact\", na.rm = TRUE),   # the customer's own actions\nn_purchases = sum(event_type == \"purchase\", na.rm = TRUE),\nn_contacts  = sum(event_type == \"campaign_contact\", na.rm = TRUE),   # ours, not theirs\nrevenue     = coalesce(sum(amount[event_type == \"purchase\"], na.rm = TRUE), 0),\nn_channels  = n_distinct(channel[event_type != \"campaign_contact\"], na.rm = TRUE),\ntier_at_day_end = arg_max(tier, event_ts),                            # the day's last event (DuckDB)\n```\n`sum(condition)` counts, `sum(x[condition])` adds up (dbplyr writes `CASE WHEN`). Thresholds\n(`high_intensity_events`, `big_spend_revenue`, `money_events`) come from `silver:` in domain.yml.\nFlags are 0/1 integers. **Not every event is activity:** a contact-only day has `is_active = 0`.\nA new measure = one line here + one line in the contract (type, min, meaning).\n\n## dbplyr traps\n- **Every aggregate gets `na.rm = TRUE`** (SQL skips NULLs; without it dbplyr's warning check was\n  ~30x slower and `n_distinct()` counted `row(NULL)`).\n- DuckDB `sum()` over no rows is NULL: `coalesce(…, 0)` where 0 is the honest answer.\n- End-of-day state with `arg_max()` skips NULLs, so a contact-only event doesn't blank the store.\n- Show readers the SQL: a chunk with `show_query()` of one stage.\n\n## Verify\nA fixture test with every day computed by hand (dedup, dirty amounts, contact-only day, mid-day\nupgrade); the golden test. Plain names (`tier_at_day_end`, not `tier_eod`).\n\n## Production on SQL Server\nThis skill prototypes silver in R/DuckDB. For the production layer on MS SQL Server (silver as tables\nloaded by stored procedures on SQL Server Agent, gold as views) see `sqlserver-medallion-layers`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-silver",
+          "description": "Phase 2 of a medallion lake - silver \"entity x day\" as a Quarto step page of plain dplyr stages (clean, deduplicate, one summarise line per daily measure, tier rank, day flags) run by dbplyr in DuckDB, with its contract, the generated SQL shown on the page and golden tests. Use when building silver, adding a daily measure (count, sum, distinct, end-of-day state, flag), or porting SQL transforms to dbplyr."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_qrkxht",
+      "type": "skill",
+      "name": "medallion-gold-features",
+      "description": "Phase 3 of a medallion lake - gold behavioural features per entity x snapshot date as a Quarto step page of plain dplyr blocks grouped by the question they answer (lifecycle, recency, frequency, intensity, money, trend, tier, marketing, location, calendar, derived), the no-leakage history join, population rules, a feature labels file that the contract requires, label views with explicit censoring, and the semantic views (training_table). Use when building a feature layer, labels or views in a new project.",
+      "x": 1520,
+      "y": 770,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 3 · gold features, labels, views (steps 21-22)\n\nReference: lake_medallions_template — `steps/21_gold.qmd`, `steps/22_views.qmd`,\n`config/feature_labels.csv`, `features.groups` in `config/domain.yml`, `config/calendar.csv`,\n`tests/testthat/test-features.R`; the project skill `add-feature`.\n\n## The page (`steps/21_gold.qmd`)\n1. **days**: silver with tier changes marked (`lag()`), running active-day count.\n2. **history**: `snapshot_table |> inner_join(days, join_by(snapshot_date >= activity_date)) |>\n   mutate(days_ago = snapshot_date - activity_date) |> compute()`. **This join is the leakage\n   guard**: nothing after the snapshot can enter. `compute()` once; every block reads it.\n3. **One block per question**, each a `group_by(snapshot_date, customer_id) |> summarise(...)` of\n   plain lines. Five patterns cover everything: `sum(cond)` counts days, `sum(x[cond])` adds up,\n   `snapshot_date - max(activity_date[cond])` days since last, `- min(...)` days since first,\n   `arg_max(x, activity_date)` last value. `coalesce(…, 0)` only where 0 is honest.\n4. **calendar** features from planned moments (known at S); **combine** the blocks with left joins;\n   **population**: active by S and not inactive longer than `max_days_inactive`.\n5. **derived**: ratios, trends, stages (`case_when`) over earlier features, `na_if(den, 0)`.\n6. `save_to_lake(..., extra_columns = feature_labels(cfg)$name)`: the contract requires every\n   labelled feature, so a feature without a row in `feature_labels.csv` (name, group,\n   description) stops the run. The labels feed the explorer, the drivers chart and the dictionary.\n\n## Labels and views (`steps/22_views.qmd`)\n- `labels_for(h)` per horizon: `churned_{h}d`, `revenue_next_{h}d`, `label_{h}d_observed`\n  (S + h <= last loaded day); not observed → `NA`, never 0. Views, never stored.\n- `views_register(con, cfg)` runs the page: a view per lake dataset plus `calendar`, `tiers`,\n  `locations`, `feature_catalog`, `runs`, `labels`, `training_table` (features ⨝ labels).\n\n## Tests that make it trustworthy\nHand-checked fixture (every feature of one snapshot for 3 entities); no leakage (change everything\nafter S, features at S unchanged); golden gold + labels; plain-dplyr rewrite proven equal to the\nold version by the golden files.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-gold-features",
+          "description": "Phase 3 of a medallion lake - gold behavioural features per entity x snapshot date as a Quarto step page of plain dplyr blocks grouped by the question they answer (lifecycle, recency, frequency, intensity, money, trend, tier, marketing, location, calendar, derived), the no-leakage history join, population rules, a feature labels file that the contract requires, label views with explicit censoring, and the semantic views (training_table). Use when building a feature layer, labels or views in a new project."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_yvsjz4",
+      "type": "skill",
+      "name": "medallion-models",
+      "description": "Phase 4 of a medallion lake - data science on entity x snapshot features with tidymodels, each model a Quarto step page with train- chunks (run by the 3x scripts) and apply chunks (every daily run) - leakage-safe time split, k-means segments with plain names and P25-P75 ribbons, a calibrated churn classifier (glmnet + Platt, forest to beat, bootstrap drivers chart in words), a revenue regression with smearing, and scoring with reasons and drift monitoring. Use when adding models, scoring, reason codes or model monitoring to a lake, or porting RD_churn-style analytics.",
+      "x": 1900,
+      "y": 480,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 4 · models (steps 31-34)\n\nReference: lake_medallions_template — `steps/3{1,2,3,4}_*.qmd`, `R/30_model_base.R`,\n`R/30_model_metrics.R`, `R/30_model_explain.R`, `R/plots.R`, `models:` in `config/domain.yml`,\n`scripts/3x_*.R`, `tests/testthat/test-{segments,churn,revenue}.R`.\n\n## A model page\n- Chunks labelled `train-…` fit and save the model (`data/models/<name>.rds`, a row in\n  `data/_meta/models.csv`); the other chunks apply it to new snapshots and `save_to_lake()`.\n  `scripts/3x_*.R` = `run_steps(cfg, \"<name>\", train = TRUE)`, then render the page as the report\n  card. A model step is skipped (`skip_step`) until its model file exists.\n- **Time split** (`model_split`): holdout = last weeks; calibration = weeks ending a label horizon\n  before; train = a horizon before that. Training labels never reach later sets.\n- `set.seed(cfg$models$seed)` on the page (not `withr::local_seed` at top level).\n\n## The models\n- **31 segments:** recipe (`recipe_log_and_scale()`), tidyclust k-means, k by silhouette; **plain\n  names by rules** on the z-centres (`case_when`: Gone quiet, Big spenders, Newcomers, Regulars,\n  Cooling down, Occasional). Required figure: **median + P25–P75 ribbons per segment over time**\n  (`plot_cluster_ribbons`).\n- **32 churn:** glmnet tuned on CV grouped by entity, sparsest within one SE, **Platt scaling on\n  the calibration window**, holdout AUC; a ranger forest only as the model to beat (explicit\n  calibration/holdout rows, no `pick()` outside dplyr). Cluster bootstrap of coefficients →\n  required figure **churn drivers: odds ratio with 95% interval, labelled in words** from\n  `feature_labels.csv` (\"…: level\" for dummies, \"…: never happened\" for `na_ind_`), log x axis.\n- **33 revenue:** glmnet on `log1p(revenue_next_h)` with a **smearing factor**; compare with the\n  forest and \"same as last period\"; report whichever wins.\n- **34 scores:** `p_churn`, `value_at_stake()` (one rule), contact flag, top reasons from exact\n  linear contributions (a test rebuilds `predict()`), monitoring per snapshot (AUC once observed,\n  score and feature PSI with watch/act; skip calendar features) → `monitoring.csv`.\n\n## Gotchas\n- R has no BIGINT: `save_to_lake()` casts to contract types.\n- Model tests dominate the suite: tiny grids, small simulators.\n- New packages: `renv::snapshot()` and commit `renv.lock`.\n\n## Verify\nWindows never overlap; Platt/PSI/AUC on hand vectors; segments reproducible with the seed; scores\nuse features <= S only; the required figures are in the rendered pages (`scripts/check_figures.R`).\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-models",
+          "description": "Phase 4 of a medallion lake - data science on entity x snapshot features with tidymodels, each model a Quarto step page with train- chunks (run by the 3x scripts) and apply chunks (every daily run) - leakage-safe time split, k-means segments with plain names and P25-P75 ribbons, a calibrated churn classifier (glmnet + Platt, forest to beat, bootstrap drivers chart in words), a revenue regression with smearing, and scoring with reasons and drift monitoring. Use when adding models, scoring, reason codes or model monitoring to a lake, or porting RD_churn-style analytics."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_kini3u",
+      "type": "skill",
+      "name": "medallion-analyses",
+      "description": "Phase 5 of a medallion lake - analyses/ pages that read the lake and write nothing to it, with params - a campaign event study (PRE/DURING/POST stacked histograms with bins from a from/to table, reaction groups by k-means named by rules with P25-P75 ribbons over nine sub-periods, difference in differences with a bootstrap and a placebo), locations (every KPI per store/city on an sf + leaflet map), a generated data dictionary, a report template with data-driven titles, a run status page and an intake page. Use when measuring whether a campaign worked, adding geography, or giving stakeholders pages to answer questions.",
+      "x": 2280,
+      "y": 440,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 5 · analyses (`analyses/*.qmd`)\n\nReference: lake_medallions_template — `analyses/{00_intake,35_campaign,36_locations,dictionary,\nreport_template,run_status}.qmd`, `config/histogram_bins.csv`, `models.campaign` in domain.yml,\n`scripts/3{5,6}_*.R`, `tests/testthat/test-{campaign,locations,analyses}.R`.\n\n## An analysis is not a step\nIt reads the lake, writes nothing to it (at most a CSV in `data/_meta/` for a report), takes\n`params:` (`quarto render analyses/35_campaign.qmd -P campaign:c03`), and is tested by running its\ncode: `run_page(page, con, cfg, list(params = ...))`, then expectations on the objects it made.\n\n## 35 · campaign\n- Dates from `calendar.csv`; contacts/responses from bronze. **Population: everyone active in PRE**\n  (same rule for all groups). Per-day rates with zeros for quiet customers; **every rate column is\n  a KPI** (a new count in `per_period` gets its rate and its effect for free).\n- Difference in differences per customer, bootstrap over customers (`did_bootstrap`), **placebo**\n  (PRE late − PRE early). Contacted vs not (fair when contacts are random); responders vs not\n  (self-selected: describe, don't over-claim).\n- Groups by **reaction**: k-means on log ratios DURING/PRE and POST/PRE, named by rules with a ±0.2\n  threshold (\"Rose during the campaign\", \"Dropped away\"…).\n- Required figures: **PRE / DURING / POST histograms stacked vertically** (`facet_grid(period ~ .)`,\n  dodged groups, bins from `histogram_bins.csv`: measure, from, to, label; a 0–0 row is its own bin;\n  others `from < x <= to`; `Inf` open end) and **median + P25–P75 ribbons over nine sub-periods**.\n\n## 36 · locations\n`summarise_measures()` over `explore_data()` by store and city: every KPI of measures.yml, model\nKPIs appearing once their views exist; a city at the mean of its stores; great-circle distances\n(sf); `locations_map()` (leaflet bubbles, area = customers, colour = a KPI).\n\n## Pages for stakeholders\n- **dictionary**: every contract column (rule in words), feature by question, label, KPI with its\n  formula, calendar moment; one searchable reactable; config only (no lake). A test checks coverage.\n- **report_template**: params `measures`, `by`, `snapshot`; KPI tiles, a trend whose **title is\n  computed from the numbers** (\"Customers rose 3% in 4 weeks\"), a table by group; \"Why this\n  matters\" callouts to rewrite.\n- **run_status**: red / amber / green from `runs.csv`, quality warnings and drift.\n\n## Verify\nEffects recover the simulator's boost; placebo ~0; per-store sums equal the lake's customers;\n`scripts/check_figures.R` passes.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-analyses",
+          "description": "Phase 5 of a medallion lake - analyses/ pages that read the lake and write nothing to it, with params - a campaign event study (PRE/DURING/POST stacked histograms with bins from a from/to table, reaction groups by k-means named by rules with P25-P75 ribbons over nine sub-periods, difference in differences with a bootstrap and a placebo), locations (every KPI per store/city on an sf + leaflet map), a generated data dictionary, a report template with data-driven titles, a run status page and an intake page. Use when measuring whether a campaign worked, adding geography, or giving stakeholders pages to answer questions."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    },
+    {
+      "id": "n_yzp2l4",
+      "type": "skill",
+      "name": "medallion-presentation",
+      "description": "Phase 6 of a medallion lake - show it to people - one KPI dictionary (measures.yml, DAX-style measures used everywhere), a Power BI-style Shiny explorer (Quarto dashboard + server shiny) drilling from all customers down to one customer's page with \"you are here\" crumbs and a × per filter, a self-contained crosstalk dashboard to e-mail with a render check, a static models report with its own check, the required-figures guard, and the steps/ site. Use when building dashboards, apps, reports or the docs site on top of a lake.",
+      "x": 2660,
+      "y": 370,
+      "notes": "",
+      "whenToUse": "",
+      "domain": "medallion",
+      "tier": 1,
+      "status": "active",
+      "target": "",
+      "body": "# Phase 6 · presentation (steps 40-42)\n\nReference: lake_medallions_template — `config/measures.yml`, `R/40_measures.R`, `R/41_explore.R`,\n`apps/explore/explore.qmd`, `dashboards/` (+ its `CLAUDE.md`), `dashboards/reports/models.qmd`,\n`scripts/{4x_*,check_figures}.R`. The dashboard pattern comes from RD_Quarto_Example (skills\n`linked-widget-pair`, `productionize-dashboard`).\n\n## One KPI dictionary (`measures.yml`)\nEach KPI once: `label`, `expr` (a dplyr summary), `format` (count/money/percent/number),\n`description`. `summarise_measures(data, cfg, names)` computes those whose columns the table has\n(no scores yet = no risk KPIs); `format_measure()` writes NA as \"not known yet\". Counts get\n`coalesce(…, 0)`. A test checks R and DuckDB agree.\n\n## 41 · explorer (Power BI style)\n- State is one `reactiveVal(filters)` (level → value). `next_level()` = first configured level not\n  filtered (so dropping a middle filter reopens it), then `customer_id`, then one customer's page.\n- `explore_data()` left-joins every view present (tiers, labels, segments, scores, revenue, stores)\n  and derived levels (`risk_band`); `level_table()`, `kpis()`, `trend()` run in DuckDB.\n- Layout (`orientation: rows`, `## Column` with `### Row`): crumbs with × (`Shiny.setInputValue`\n  with `priority: 'event'`), KPI cards, plotly bars (`source`, `key`, click drills) beside a\n  reactable (`onClick` drills), the trend; the customer modal: facts, top reasons in words, daily\n  revenue + active days, churn risk over time, features grouped.\n- Test the server headless: the .qmd's `context: server` chunk via `step_chunks()`, wrapped in a\n  server function, `shiny::testServer()`; drill every level, a crumb, a ×. Serve from the app folder,\n  open `127.0.0.1`.\n\n## 40 · e-mailed dashboard\nA self-contained page (~150 lines: `linked_pair()`, the node tree, the markup); its additive KPIs come from `summarise_measures()`\n(rates derived after aggregation). Only week × category aggregates leave the lake.\n`scripts/40_dashboard.R`: done only when every check prints PASS.\n\n## 42 · models report, and the figures guard\nOne self-contained HTML; analyses' code reused with `run_page()` (e.g. locations).\n`scripts/42_report.R` checks sections, models, no entity column, size. `report.required_figures`\n(page → chunk labels) is checked on the rendered HTML by `scripts/check_figures.R` and a test.\n\n## The steps/ site\n`quarto render steps/`: the pages are the code; `index.qmd` has a \"you want to … → look at\" table;\n`exercises.qmd` with `scripts/check_exercise.R`.\n",
+      "files": [],
+      "license": "",
+      "cc": {
+        "userInvocable": true,
+        "disableModelInvocation": false,
+        "model": "",
+        "effort": "",
+        "allowedTools": "",
+        "background": null
+      },
+      "extraFrontmatter": {},
+      "metadata": {},
+      "evals": [],
+      "srcFront": {
+        "order": [
+          "name",
+          "description"
+        ],
+        "raw": {
+          "name": "medallion-presentation",
+          "description": "Phase 6 of a medallion lake - show it to people - one KPI dictionary (measures.yml, DAX-style measures used everywhere), a Power BI-style Shiny explorer (Quarto dashboard + server shiny) drilling from all customers down to one customer's page with \"you are here\" crumbs and a × per filter, a self-contained crosstalk dashboard to e-mail with a render check, a static models report with its own check, the required-figures guard, and the steps/ site. Use when building dashboards, apps, reports or the docs site on top of a lake."
+        },
+        "tracked": false
+      },
+      "srcNoRes": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_oo3v5p",
+      "from": "n_0a5ddo",
+      "to": "n_pprxpb",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_44bidi",
+      "from": "n_pprxpb",
+      "to": "n_80bo09",
+      "kind": "OPTIONAL",
+      "condition": "if the source is a messy multi-sheet Excel",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_vzkq6k",
+      "from": "n_pprxpb",
+      "to": "n_rph1d9",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_v5sct4",
+      "from": "n_80bo09",
+      "to": "n_yb5cv4",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_idmum6",
+      "from": "n_rph1d9",
+      "to": "n_yb5cv4",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_eknox3",
+      "from": "n_yb5cv4",
+      "to": "n_3lz77w",
+      "kind": "OPTIONAL",
+      "condition": "when daily series are compared",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_4zgyb3",
+      "from": "n_yb5cv4",
+      "to": "n_rdfaxt",
+      "kind": "OPTIONAL",
+      "condition": "when a campaign is evaluated",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_unilbs",
+      "from": "n_yb5cv4",
+      "to": "n_z2hd0t",
+      "kind": "OPTIONAL",
+      "condition": "when units are grouped by reaction",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_tgq9g3",
+      "from": "n_yb5cv4",
+      "to": "n_mloafb",
+      "kind": "OPTIONAL",
+      "condition": "when a predictive model is needed",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_y3ajz4",
+      "from": "n_yb5cv4",
+      "to": "n_h1t6oz",
+      "kind": "NEXT",
+      "condition": "if the brief asks for SQL or Power BI",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_a7msly",
+      "from": "n_wgnnt4",
+      "to": "n_7dgefv",
+      "kind": "REQUIRED",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_aw0mp5",
+      "from": "n_rayi1s",
+      "to": "n_7dgefv",
+      "kind": "REQUIRED",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_ubx9wo",
+      "from": "n_wgnnt4",
+      "to": "n_rayi1s",
+      "kind": "NEXT",
+      "condition": "when management needs a deck",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_4vj42d",
+      "from": "n_7dgefv",
+      "to": "n_oxq0sq",
+      "kind": "OPTIONAL",
+      "condition": "before delivering text generated from data",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_4eet1a",
+      "from": "n_0a5ddo",
+      "to": "n_wgnnt4",
+      "kind": "REQUIRED",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_bz2eh8",
+      "from": "n_h1t6oz",
+      "to": "n_8riqos",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_z1aysv",
+      "from": "n_8riqos",
+      "to": "n_q9aa82",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_5vy74q",
+      "from": "n_h1t6oz",
+      "to": "n_ecbgqr",
+      "kind": "OPTIONAL",
+      "condition": "when it goes to production on SQL Server",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_1x1wzd",
+      "from": "n_pace2f",
+      "to": "n_ecbgqr",
+      "kind": "NEXT",
+      "condition": "when tables are bronze-fed",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_87mma7",
+      "from": "n_ecbgqr",
+      "to": "n_rph1d9",
+      "kind": "REQUIRED",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_67wrag",
+      "from": "n_ecbgqr",
+      "to": "n_8riqos",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_4a29id",
+      "from": "n_e8z4ls",
+      "to": "n_riqi3v",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_ltk5vj",
+      "from": "n_riqi3v",
+      "to": "n_bcy8cf",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_ev06x4",
+      "from": "n_bcy8cf",
+      "to": "n_c7fity",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_1p8f26",
+      "from": "n_c7fity",
+      "to": "n_qrkxht",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_74xcqy",
+      "from": "n_qrkxht",
+      "to": "n_yvsjz4",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_o9kx2r",
+      "from": "n_yvsjz4",
+      "to": "n_kini3u",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_ahz6rd",
+      "from": "n_kini3u",
+      "to": "n_yzp2l4",
+      "kind": "NEXT",
+      "condition": "",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_mzgtfo",
+      "from": "n_bcy8cf",
+      "to": "n_rph1d9",
+      "kind": "OPTIONAL",
+      "condition": "for the catalogue of quality tests",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_8rg8yh",
+      "from": "n_c7fity",
+      "to": "n_ecbgqr",
+      "kind": "OPTIONAL",
+      "condition": "when the lake moves to SQL Server",
+      "tool": "",
+      "order": 0
+    },
+    {
+      "id": "e_n6gw5h",
+      "from": "n_yzp2l4",
+      "to": "n_8riqos",
+      "kind": "OPTIONAL",
+      "condition": "when the dashboard must be Power BI",
+      "tool": "",
+      "order": 0
+    }
+  ],
+  "library": []
+}
