@@ -1275,7 +1275,12 @@ body.lib-open .zoomctl { left: 322px; }
     const d = node.description || '';
     return effTarget(p, node) === 'portable' && node.whenToUse ? d + ' Use when: ' + node.whenToUse : d;
   }
-  function compiledBody(p, ix, node) { return placeBlocks(node.body || '', blockFromLines(linesP(p, ix, node)), resBlockFromLines(resourceLinesP(p, node)), node.type); }
+  function compiledBody(p, ix, node) {
+    // An imported skill whose file had no resources block gets none while its attachments stay as imported.
+    const rl = resourceLinesP(p, node);
+    const keep = Array.isArray(node.srcNoRes) && JSON.stringify(rl) === JSON.stringify(node.srcNoRes);
+    return placeBlocks(node.body || '', blockFromLines(linesP(p, ix, node)), keep ? '' : resBlockFromLines(rl), node.type);
+  }
   function finishText(fm, body) {
     const b = stripLeadingBlank(body).replace(/\s+$/, '');
     return fm + (b ? '\n' + b + '\n' : '');
@@ -1354,7 +1359,10 @@ body.lib-open .zoomctl { left: 322px; }
   }
 
   function compileNodeP(p, ix, node) {
-    if (isSkillLike(node)) return { path: `skills/${node.name}/SKILL.md`, text: finishText(emitFrontmatter(skillFrontmatter(p, ix, node)), compiledBody(p, ix, node)) };
+    if (isSkillLike(node)) {
+      const text = finishText(emitFrontmatter(skillFrontmatter(p, ix, node)), compiledBody(p, ix, node));
+      return { path: `skills/${node.name}/SKILL.md`, text: node.srcNoEol === true ? text.replace(/\n$/, '') : text };
+    }
     if (node && node.type === 'agent') return { path: `agents/${node.name}.md`, text: finishText(emitFrontmatter(agentFrontmatter(p, ix, node)), compiledBody(p, ix, node)) };
     return null;
   }
@@ -1785,6 +1793,8 @@ body.lib-open .zoomctl { left: 322px; }
         tier: f.tier, status: f.status, target: r.detected, body: f.body, files: sp.files.map((x) => newFile(info, x)), license: f.license, cc: f.cc,
         extraFrontmatter: f.extraFrontmatter, metadata: f.metadata, srcFront: f.srcFront, evals: sp.evals || [] });
       p.nodes.push(node);
+      if (!info) node.srcNoRes = resourceLinesP(p, node);
+      if (t && !/\n$/.test(t)) node.srcNoEol = true;
       if (fromJson) warnings.push(`${f.name}: not in skillgraph.json; added as a new node`);
       pending.push({ node, forkRef: r.forkRef, fm: r.fm });
     }

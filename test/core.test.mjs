@@ -650,3 +650,12 @@ test('imported skill without tracking keeps its frontmatter bytes; edit changes 
   p.project.writeTrackingMetadata = true;
   assert.match(C.compileProject(p)['skills/foo-bar/SKILL.md'], /skillgraph-id:/);
 });
+
+test('imported skill with attachments but no resources block, and no final newline, compiles unchanged', () => {
+  const src = '---\nname: foo-bar\ndescription: Does x\n---\n\nBody text, see scripts/run.py.';
+  const files = { 'skills/foo-bar/SKILL.md': src, 'skills/foo-bar/scripts/run.py': 'print(1)\n' };
+  const p = C.importFiles(files).project;
+  assert.equal(C.compileProject(p)['skills/foo-bar/SKILL.md'], src);
+  p.nodes[0].files.push({ path: 'references/new.md', content: 'x' });
+  assert.match(C.compileProject(p)['skills/foo-bar/SKILL.md'], /skillgraph:resources/);
+});
