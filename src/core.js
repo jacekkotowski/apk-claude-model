@@ -245,6 +245,7 @@
     const o = { path: String(f.path == null ? '' : f.path), content: f.content == null ? '' : String(f.content),
       kind: FILE_KINDS.includes(f.kind) ? f.kind : '', whenToLoad: String(f.whenToLoad || ''), vars };
     if (f.libraryId) o.libraryId = String(f.libraryId);
+    if (f.cloudOmitted === true) o.cloudOmitted = true; // content left out of the cloud copy (too large); never written to disk
     return o;
   }
 

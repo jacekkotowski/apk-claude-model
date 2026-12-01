@@ -326,3 +326,14 @@ test('diffLines', () => {
   assert.match(W.diffLines('', 'x\ny\n'), /@@ -0,0 \+1,2 @@\n\+x\n\+y\n$/);
   assert.equal(W.diffLines('a\r\nb', 'a\nb'), '');
 });
+
+test('merge into a graph that already has the skill refreshes its disk shape (no reformat on save)', () => {
+  const src = '---\nname: foo-bar\nmodel: sonnet\ndescription: Does x\n---\n\nBody, see scripts/a.py.';
+  const files = { 'skills/foo-bar/SKILL.md': src, 'skills/foo-bar/scripts/a.py': 'x\n' };
+  const p = C.importFiles(files).project;
+  for (const f of ['srcFront', 'srcNoRes', 'srcNoEol']) delete p.nodes[0][f]; // a node from an older build
+  assert.notEqual(C.compileProject(p)['skills/foo-bar/SKILL.md'], src);
+  const rep = W.mergeIntoProject(p, { files, origins: {} });
+  assert.deepEqual(rep.kept, ['foo-bar']);
+  assert.equal(C.compileProject(p)['skills/foo-bar/SKILL.md'], src);
+});

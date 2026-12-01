@@ -474,6 +474,8 @@
           rep.updated.push(n.name);
         } else if (origin && isUnit(n) && !ex.origin) { ex.origin = origin; rep.originSet.push(n.name); }
         else rep.kept.push(n.name || n.server);
+        // A kept node still learns how its file looks on disk now, so saving does not reformat untouched files.
+        if (isUnit(n) && !opts.overwrite) for (const f of ['srcFront', 'srcNoRes', 'srcNoEol']) { if (n[f] === undefined) delete ex[f]; else ex[f] = n[f]; }
         continue;
       }
       const node = C.newNode(n.type, n);
@@ -595,7 +597,8 @@
         if (c != null && !fileName.includes('/')) unit.push({ rel: fileName, text: c });
       } else {
         const pre = `skills/${n.name}/`;
-        for (const k of Object.keys(compiled)) if (k.startsWith(pre)) unit.push({ rel: k.slice(pre.length), text: compiled[k] });
+        const omitted = new Set((n.files || []).filter((f) => f && f.cloudOmitted).map((f) => String(f.path)));
+        for (const k of Object.keys(compiled)) if (k.startsWith(pre) && !omitted.has(k.slice(pre.length))) unit.push({ rel: k.slice(pre.length), text: compiled[k] });
       }
       const dirExists = origin.dir ? await fs.exists(absDir) : true;
       if (!dirExists && !assigned && !isAgent) { item.status = 'deleted-on-disk'; item.reason = 'folder-missing'; }

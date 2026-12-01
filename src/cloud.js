@@ -104,6 +104,18 @@
   }
   const projCanon = p => canon({ project: p.project, nodes: p.nodes, edges: p.edges });
 
+  // Too large for one cloud document: leave out the biggest attachment contents (largest first) until it fits.
+  // Those files keep their path and are marked cloudOmitted, so a device that loads the cloud copy never
+  // writes them to disk (the files on disk stay as they are).
+  function trimNode(n) {
+    const files = (n.obj.files || []).filter(f => f && f.content).sort((a, b) => byteLen(b.content) - byteLen(a.content));
+    for (const f of files) {
+      if (byteLen(n.json) <= MAX_NODE) break;
+      f.content = ''; f.cloudOmitted = true;
+      n.json = JSON.stringify(n.obj);
+    }
+  }
+
   /* ---------------------------------------------------------------- write */
   async function flush() {
     if (!db || revoked) return;
@@ -114,6 +126,7 @@
     const nodes = (proj.nodes || []).map(n => ({ id: safeId(n.id), obj: clone(n) }));
     for (const n of nodes) {
       n.json = JSON.stringify(n.obj);
+      if (byteLen(n.json) > MAX_NODE) trimNode(n);
       if (byteLen(n.json) > MAX_NODE) throw Object.assign(new Error('Node "' + (n.obj.name || n.id) + '" is too large for cloud sync (over 240 KB); nothing was synced'), { code: 'node_too_large' });
     }
     let renameFrom = null;
