@@ -741,12 +741,13 @@
     const sn = S.sel && S.sel.kind === 'node' ? node(S.sel.id) : null, skillSel = isSkillLike(sn);
     return [
       { label: 'New project…', onClick: newProject }, { label: 'Load sample', onClick: loadSample }, { sep: true },
+    ].concat(exampleItems(), [{ sep: true },
       { label: 'Open cloud graph…', disabled: typeof SGCloud === 'undefined' || !SGCloud.available(), onClick: openCloudDlg },
       { label: 'Import .zip / .json / .md…', onClick: () => { const f = $('#fileInput'); f.value = ''; f.click(); } }, { sep: true },
       { label: 'Export plugin .zip', onClick: exportPlugin }, { label: 'Export skillgraph.json', onClick: exportJson },
       { label: skillSel ? `Export skill "${sn.name}" .zip (claude.ai)` : 'Export selected skill .zip (claude.ai)', disabled: !skillSel, onClick: exportSkill },
       { label: 'Export .canvas (Obsidian)', onClick: exportCanvas }
-    ].concat(wsFileItems(), [{ sep: true }, { label: 'Project settings…', onClick: openSettings }]);
+    ].concat(wsFileItems(), [{ sep: true }, { label: 'Project settings…', onClick: openSettings }]));
   }
   function burgerItems() {
     const hasSel = S.sel && S.sel.kind === 'node';
@@ -830,6 +831,48 @@
   }
   function replaceProject(p, doFit) {
     S.project = p; normalize(); S.sel = null; S.focus = null; S.panel = null; S.connect = null; computeFocus(); renderAll(); if (doFit) fit(); scheduleSave(); refreshIssues();
+  }
+  /* Ready graphs: relative to the app when served over http(s) (GitHub Pages, a local server), else
+     from the public repo (file://, the claude.ai frame). Adding an example = a JSON in examples/ + a line here. */
+  const EXAMPLES = [
+    { name: 'Data pipeline: R, SQL Server, Power BI (26 skills)', path: 'examples/dp-pipeline/dp-pipeline.skillgraph.json' },
+    { name: 'Film lab: narration, slides, clips (26 skills)', path: 'examples/film/film.skillgraph.json' },
+  ];
+  const RAW_BASE = 'https://raw.githubusercontent.com/jacekkotowski/apk-claude-model/main/';
+  function exampleUrls(path) {
+    const urls = [];
+    if (/^https?:$/.test(location.protocol) && !/claude\.ai$/.test(location.hostname)) urls.push(new URL('../' + path, location.href).href, new URL(path, location.href).href);
+    urls.push(RAW_BASE + path);
+    return urls;
+  }
+  async function fetchGraph(urls) {
+    let last = null;
+    for (const u of urls) {
+      try {
+        const res = await fetch(u, { cache: 'no-store' });
+        if (!res.ok) { last = new Error(res.status + ' ' + res.statusText); continue; }
+        const text = await res.text();
+        const name = (u.split('?')[0].split('/').pop() || 'skillgraph.json').replace(/[^A-Za-z0-9._-]/g, '') || 'skillgraph.json';
+        return await STORE.importFileList([new File([text], /\.json$/i.test(name) ? name : name + '.json', { type: 'application/json' })]);
+      } catch (e) { last = e; }
+    }
+    throw last || new Error('not found');
+  }
+  // Opens a graph from a link; ask = false when the user asked for it in the page address (?graph=).
+  async function openGraphFrom(urls, label, ask) {
+    try {
+      const r = await fetchGraph(urls);
+      if (!r || !r.project) throw new Error('Nothing could be imported');
+      if (ask && !(await confirmDlg('Open example', `Replace the current graph with "${label}" (${(r.project.nodes || []).length} nodes, ${(r.project.edges || []).length} arrows)? Undo brings the current one back.`, 'Open'))) return;
+      pushUndo(); replaceProject(r.project, true);
+      toast(`Opened "${label}". Undo restores the previous graph.`, 'ok');
+    } catch (err) {
+      console.error(err);
+      toast('Could not open it here (' + (err && err.message || err) + '). Download the file and use File → Import.', { type: 'err', ms: 8000 });
+    }
+  }
+  function exampleItems() {
+    return [{ header: 'Open example' }].concat(EXAMPLES.map(x => ({ label: x.name, onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true) })));
   }
   async function importFiles(files) {
     files = Array.from(files || []); if (!files.length) return;
@@ -1334,6 +1377,12 @@
     window.addEventListener('resize', () => { closeMenu(); updateToolbar(); });
     refreshIssues(true);
     renderAll(); fit();
+    // ?graph=<url of a skillgraph.json> or ?example=dp|film opens a ready graph (Undo brings back the previous one)
+    try {
+      const q = new URLSearchParams(location.search), g = q.get('graph'), ex = q.get('example');
+      if (g && /^https:\/\//i.test(g)) openGraphFrom([g], g.split('/').pop(), false);
+      else if (ex) { const x = EXAMPLES.find(e => e.path.indexOf('/' + ex) >= 0); if (x) openGraphFrom(exampleUrls(x.path), x.name, false); }
+    } catch (e) { /* no query string in this host */ }
     startCloud();
     document.body.dataset.mode = S.mode;
     window.SGApp = { state: S, openWizard, runDry, hl: hlCode, setMode, openSectionsFor, openLibItem, select, fit, setView, enterFocus, exitFocus, tryConnect, doUndo, doRedo, renderAll };
