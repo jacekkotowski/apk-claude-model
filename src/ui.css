@@ -214,7 +214,7 @@ details.grp[open] > summary { border-bottom: 1px solid var(--border); margin-bot
 .ol-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 8px; border-radius: 6px; cursor: pointer; border-left: 1px solid var(--border); }
 .ol-row:hover { background: var(--surface2); } .ol-row.selected { background: var(--accent-soft); }
 .ol-row.dim { opacity: .25; }
-.ol-kind { flex: none; width: 52px; text-align: center; font: 700 10px var(--sans); letter-spacing: .04em; border-radius: 4px; padding: 1px 0; color: #fff; }
+.ol-kind { flex: none; width: 52px; white-space: nowrap; text-align: center; font: 700 10px var(--sans); letter-spacing: .04em; border-radius: 4px; padding: 1px 0; color: #fff; }
 .ol-name { font: 600 12.5px var(--mono); }
 .ol-desc { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .ol-cond { color: var(--muted); font-size: 11.5px; font-style: italic; }
@@ -484,3 +484,8 @@ body.lib-open .zoomctl { left: 322px; }
 .saved.filestat { background: none; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: 11px; color: var(--muted); padding: 3px 6px; cursor: pointer; }
 .saved.filestat:hover { border-color: var(--border); background: var(--surface2); }
 .saved.filestat.pending { color: var(--warn); }
+
+/* Guided mode shows plain arrow words, which are longer than the technical tags. */
+body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing: 0; }
+.sv-short { display: none; }
+@media (max-width: 1400px) { .sv-long { display: none; } .sv-short { display: inline; } }

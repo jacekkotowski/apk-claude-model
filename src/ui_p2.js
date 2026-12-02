@@ -602,7 +602,7 @@
       if (s.parallelGroup !== grp) { grp = s.parallelGroup; grpEl = grp ? h('div', { class: 'pgroup' }, h('div', { class: 'pg-h' }, '⇉ parallel group - each worker runs in its own context')) : null; if (grpEl) tl.append(grpEl); }
       const ks = s.viaKind ? KS(s.viaKind) : null, cc = ctxColor(s.contextOwner);
       const row = h('div', { class: 'tstep' + (s.optional ? ' opt' : ''), style: `margin-left:${Math.min(s.depth, 6) * 12}px;--cc:${cc}`, onclick: () => { centerOn(n.id); const el = cardEls.get(n.id); if (el) { el.classList.add('pulse'); setTimeout(() => el.classList.remove('pulse'), 1200); } } },
-        h('span', { class: 'tn' }, s.seq), ks ? h('span', { class: 'tk', style: 'background:' + ks.color }, shortOf(s.viaKind)) : h('span', { class: 'tk start' }, 'START'),
+        h('span', { class: 'tn' }, s.seq), ks ? h('span', { class: 'tk', style: 'background:' + ks.color, title: kindTip(s.viaKind) }, kindWord(s.viaKind)) : h('span', { class: 'tk start' }, 'START'),
         h('span', { class: 'mono tname' }, n.name), typeTag(n.type),
         s.contextOwner !== 'main' ? h('span', { class: 'tctx', title: 'Runs in a separate context' }, s.contextOwner.replace('subagent:', 'helper: ')) : null,
         s.optional ? h('div', { class: 'tcond' }, 'optional' + (s.condition ? ' - if ' + s.condition : '')) : (s.condition ? h('div', { class: 'tcond' }, s.condition) : null),
