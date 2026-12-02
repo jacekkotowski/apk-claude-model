@@ -827,12 +827,13 @@
           if (res.edge) { res.edge.condition = r.condition || ''; n++; } else bad.push(r.fromName + ' → ' + r.toName + ': ' + res.error);
         }
         renderAll(); scheduleSave(); refreshIssues();
-        toast(n + ' arrow' + (n === 1 ? '' : 's') + ' added' + (bad.length ? '; ' + bad.length + ' skipped (' + bad[0] + ')' : '') + '. Undo with Ctrl+Z.', bad.length ? '' : 'ok');
-        if (n && opts.layout) autoLayoutAll();
+        toast(n + ' arrow' + (n === 1 ? '' : 's') + ' added' + (n && opts.layout ? ' and the graph laid out' : '') + (bad.length ? '; ' + bad.length + ' skipped (' + bad[0] + ')' : '') + '. Undo with Ctrl+Z.', bad.length ? '' : 'ok');
+        if (n && opts.layout) autoLayoutAll('join');
       } }] });
   }
-  function autoLayoutAll() {
-    pushUndo();
+  // 'join' = part of an action that already pushed its undo step (Suggest links, then lay out): one Ctrl+Z reverts both.
+  function autoLayoutAll(how) {
+    if (how !== 'join') pushUndo();
     if (S.focus) { exitFocus(true); }
     relayout(S.project);
     renderAll(); fit(); scheduleSave();
