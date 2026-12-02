@@ -5702,7 +5702,7 @@ body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing
       const r = await fetchGraph(urls);
       if (!r || !r.project) throw new Error('Nothing could be imported');
       if (ask && !(await confirmDlg('Open example', `Replace the current graph with "${label}" (${(r.project.nodes || []).length} nodes, ${(r.project.edges || []).length} arrows)? Undo brings the current one back.`, 'Open'))) return;
-      if (asCopy) { const pm = r.project.project || (r.project.project = {}); pm.name = (pm.name || label) + ' (my copy)'; pm.pluginName = (pm.pluginName || 'plugin') + '-copy'; }
+      if (asCopy) { const pm = r.project.project || (r.project.project = {}); pm.name = (pm.name || label) + ' (copy)'; pm.pluginName = (pm.pluginName || 'plugin') + '-copy'; }
       pushUndo(); replaceProject(r.project, true);
       if (!offerLinks(`Opened "${label}".`)) toast(`Opened "${label}". Undo restores the previous graph.`, 'ok');
     } catch (err) {
@@ -5713,7 +5713,7 @@ body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing
   function exampleItems() {
     return [{ header: 'Open example' }].concat(...EXAMPLES.map(x => [
       { label: x.name, onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true) },
-      { label: '   … as my own copy (a starting template)', onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true, true) }]));
+      { label: '      Open as a copy (your own, named “… (copy)”)', onClick: () => openGraphFrom(exampleUrls(x.path), x.name, true, true) }]));
   }
   // A graph with skills but no arrows: offer the obvious next step (Suggest links, then Auto-layout). Returns true if shown.
   function offerLinks(prefix) {
@@ -5843,7 +5843,7 @@ body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing
     const actions = h('div', { class: 'p-actions' },
       h('button', { class: 'btn sm', onclick: () => startConnect(n.id) }, 'Connect…'),
       h('button', { class: 'btn sm', onclick: () => (S.focus === n.id ? exitFocus() : enterFocus(n.id)) }, S.focus === n.id ? 'Exit focus' : 'Focus'),
-      h('button', { class: 'btn sm', title: 'A new node with the same text, sections and attachments, no arrows', onclick: () => duplicateNode(n.id) }, 'Duplicate'),
+      h('button', { class: 'btn sm', title: 'A new node with the same text, sections and attachments, no arrows. Use it as a starting template.', onclick: () => duplicateNode(n.id) }, 'Duplicate as new ' + TS(n.type).label.toLowerCase()),
       h('button', { class: 'btn sm danger', onclick: deleteSel }, 'Delete'));
     const iss = nodeIssues(n.id);
     const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) =>
