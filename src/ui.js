@@ -406,13 +406,81 @@
     g._parts = { hit, line, rect, text, lab, t1, t2 };
     return g;
   }
+  // Cards an arrow must not cross: every visible card except its own two ends (padded).
+  function obstaclesFor(e) {
+    const out = [], PAD = 10;
+    for (const n of S.project.nodes) {
+      if (n.id === e.from || n.id === e.to || !isVis(n.id)) continue;
+      const p = dpos(n); out.push({ x0: p.x - PAD, x1: p.x + W + PAD, y0: p.y - PAD, y1: p.y + H + PAD });
+    }
+    return out;
+  }
+  const hitsBox = (x, y, obs) => obs.some(o => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1);
+  const rectHits = (x0, y0, x1, y1, obs) => obs.some(o => x1 > o.x0 && x0 < o.x1 && y1 > o.y0 && y0 < o.y1);
+  // A long arrow whose curve or label crosses another card runs along a free horizontal lane instead:
+  // out of its source, along the lane, into its target. Returns {d, mx, my} or null (keep the plain curve).
+  // An arrow that points backwards (target left of its source) leaves to the right, runs along a free lane
+  // above or below the cards in between, and enters its target from the left.
+  function backRoute(p, obs) {
+    const xr = p.x1 + 36, xl = p.x2 - 36, lo = Math.min(xl, xr), hi = Math.max(xl, xr);
+    const inX = obs.filter(o => o.x1 > lo && o.x0 < hi);
+    const my0 = (p.y1 + p.y2) / 2;
+    const cand = [Math.min(p.y1, p.y2) - 60, Math.max(p.y1, p.y2) + 60].concat(...inX.map(o => [o.y0 - 12, o.y1 + 12]));
+    cand.sort((a, b) => Math.abs(a - my0) - Math.abs(b - my0));
+    const y = cand.find(v => !inX.some(o => v > o.y0 - 4 && v < o.y1 + 4) && Math.abs(v - p.y1) > 24 && Math.abs(v - p.y2) > 24);
+    if (y == null) return null;
+    const r = 12, s1 = y > p.y1 ? 1 : -1, s2 = p.y2 > y ? 1 : -1;
+    const d = `M${p.x1},${p.y1} L${xr - r},${p.y1} Q${xr},${p.y1} ${xr},${p.y1 + s1 * r} L${xr},${y - s1 * r} Q${xr},${y} ${xr - r},${y} ` +
+      `L${xl + r},${y} Q${xl},${y} ${xl},${y + s2 * r} L${xl},${p.y2 - s2 * r} Q${xl},${p.y2} ${xl + r},${p.y2} L${p.x2},${p.y2}`;
+    return { d, mx: (xl + xr) / 2, my: y };
+  }
+  // Point at t on the plain curve (used to slide a label to a free spot).
+  function curvePt(p, t) {
+    const c = clamp(Math.abs(p.x2 - p.x1) / 2 + 30, 50, 190), u = 1 - t;
+    return { x: u * u * u * p.x1 + 3 * u * u * t * (p.x1 + c) + 3 * u * t * t * (p.x2 - c) + t * t * t * p.x2,
+      y: u * u * u * p.y1 + 3 * u * u * t * p.y1 + 3 * u * t * t * p.y2 + t * t * t * p.y2 };
+  }
+  function laneRoute(p, w, obs) {
+    if (p.x2 < p.x1 - 20 && obs.length) return backRoute(p, obs);
+    const span = p.x2 - p.x1; if (span < 200 || !obs.length) return null;
+    const c = clamp(Math.abs(span) / 2 + 30, 50, 190);
+    let crosses = false;
+    for (let i = 1; i < 24 && !crosses; i++) {
+      const t = i / 24, u = 1 - t;
+      const x = u * u * u * p.x1 + 3 * u * u * t * (p.x1 + c) + 3 * u * t * t * (p.x2 - c) + t * t * t * p.x2;
+      const y = u * u * u * p.y1 + 3 * u * u * t * p.y1 + 3 * u * t * t * p.y2 + t * t * t * p.y2;
+      if (hitsBox(x, y, obs)) crosses = true;
+    }
+    const mx0 = (p.x1 + p.x2) / 2, my0 = (p.y1 + p.y2) / 2;
+    if (!crosses && !rectHits(mx0 - w / 2, my0 - 9, mx0 + w / 2, my0 + 9, obs)) return null;
+    const xa = p.x1 + 80, xb = p.x2 - 80;
+    const inX = obs.filter(o => o.x1 > xa && o.x0 < xb);
+    const cand = [my0, p.y1, p.y2].concat(...inX.map(o => [o.y0 - 12, o.y1 + 12]));
+    cand.sort((a, b) => Math.abs(a - my0) - Math.abs(b - my0));
+    const free = cand.find(y => !inX.some(o => y > o.y0 - 4 && y < o.y1 + 4));
+    if (free == null) return null;
+    const y = free;
+    const d = `M${p.x1},${p.y1} C${p.x1 + 40},${p.y1} ${p.x1 + 40},${y} ${xa},${y} L${xb},${y} C${p.x2 - 40},${y} ${p.x2 - 40},${p.y2} ${p.x2},${p.y2}`;
+    return { d, mx: (xa + xb) / 2, my: y };
+  }
   function placeEdge(g, e) {
     const p = edgePts(e); if (!p) { g.style.display = 'none'; return; }
     g.style.display = '';
-    const d = edgeD(p), q = g._parts;
+    const l = edgeLabel(e), q = g._parts, obs = obstaclesFor(e);
+    const tip = g.querySelector('title'), cond = (e.condition || '').trim();
+    if (tip) tip.textContent = e.kind + (KIND_HELP[e.kind] ? ': ' + KIND_HELP[e.kind] : '') + (cond ? '\nCondition: ' + cond : '');
+    let w = (l.k.length * 6.6 + (l.c ? l.c.length * 5.5 + 14 : 0)) + 14;
+    q.t2.textContent = l.c ? ' · ' + l.c : '';
+    const r = laneRoute(p, w, obs);
+    const d = r ? r.d : edgeD(p);
     q.hit.setAttribute('d', d); q.line.setAttribute('d', d);
-    const l = edgeLabel(e), w = (l.k.length * 6.6 + (l.c ? l.c.length * 5.5 + 14 : 0)) + 14;
-    const mx = (p.x1 + p.x2) / 2, my = (p.y1 + p.y2) / 2;
+    let mx = r ? r.mx : (p.x1 + p.x2) / 2, my = r ? r.my : (p.y1 + p.y2) / 2;
+    if (!r && rectHits(mx - w / 2, my - 9, mx + w / 2, my + 9, obs)) {
+      // slide the label along the curve to a free spot; if none, show only the arrow word (condition in the tooltip)
+      const spot = [0.4, 0.6, 0.3, 0.7, 0.25, 0.75].map(t => curvePt(p, t)).find(pt => !rectHits(pt.x - w / 2, pt.y - 9, pt.x + w / 2, pt.y + 9, obs));
+      if (spot) { mx = spot.x; my = spot.y; }
+      else if (l.c) { q.t2.textContent = ''; w = l.k.length * 6.6 + 14; }
+    }
     q.rect.setAttribute('width', w); q.rect.setAttribute('x', mx - w / 2); q.rect.setAttribute('y', my - 8.5);
     q.text.setAttribute('x', mx - w / 2 + 7); q.text.setAttribute('y', my);
   }
