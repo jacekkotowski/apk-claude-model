@@ -487,3 +487,5 @@ body.lib-open .zoomctl { left: 322px; }
 
 /* Guided mode shows plain arrow words, which are longer than the technical tags. */
 body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing: 0; }
+.sv-short { display: none; }
+@media (max-width: 1400px) { .sv-long { display: none; } .sv-short { display: inline; } }

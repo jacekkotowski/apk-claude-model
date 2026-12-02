@@ -495,6 +495,8 @@ body.lib-open .zoomctl { left: 322px; }
 
 /* Guided mode shows plain arrow words, which are longer than the technical tags. */
 body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing: 0; }
+.sv-short { display: none; }
+@media (max-width: 1400px) { .sv-long { display: none; } .sv-short { display: inline; } }
 </style>
 </head>
 <body>
@@ -5535,7 +5537,7 @@ body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing
     tbEls.dry = mk('wide-only', 'Dry run', 'Trace what Claude would load for a request', toggleDry);
     tbEls.focus = mk('wide-only', 'Focus', 'Show only the selected node and its descendants', toggleFocus);
     tbEls.folders = wsMakeFolders(); tbEls.rootSel = wsMakeRootSel('wide-only');
-    tbEls.saved = h('button', { class: 'saved filestat wide-only', type: 'button', title: 'The graph is kept in this browser automatically. Click to save it to a file (or to the skill folders in the desktop app).', onclick: saveToFile });
+    tbEls.saved = h('button', { class: 'saved filestat wide-only', type: 'button', title: 'The graph is kept in this browser automatically. Click to save it to a file.', onclick: saveToFile });
     setInterval(updateSaved, 30000);
     tbEls.cloud = h('button', { class: 'saved cloud wide-only local', type: 'button', disabled: true, onclick: () => SGCloud.retry() }, 'Local only');
     if (typeof SGCloud !== 'undefined') { const cs = SGCloud.status(); updateCloud(cs.status, cs.reason); }
@@ -5593,14 +5595,17 @@ body[data-mode=guided] .ol-kind { width: 96px; font-size: 10.5px; letter-spacing
   function agoText(t) { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
   function updateSaved() {
     if (!tbEls.saved) return;
-    const b = S.saveState === 'saved' ? 'Browser ✓' : S.saveState === 'saving' ? 'Browser…' : 'Browser ✗';
+    const b = S.saveState === 'saved' ? ' ✓' : S.saveState === 'saving' ? ' …' : ' ✗';
     const f = !S.fileAt ? 'File: not saved' : S.fileDirty ? 'File: changes not saved' : 'File: saved ' + agoText(S.fileAt);
-    tbEls.saved.textContent = b + ' · ' + f;
+    // 'In this browser' shortens to 'Browser' on laptop widths (ui.css) so the toolbar does not overflow.
+    tbEls.saved.replaceChildren(h('span', { class: 'sv-long' }, 'In this browser'), h('span', { class: 'sv-short' }, 'Browser'), b + ' · ' + f);
     tbEls.saved.classList.toggle('pending', !S.fileAt || !!S.fileDirty);
+    tbEls.saved.title = 'The graph is kept in this browser automatically. Click to ' + (saveGoesToDisk() ? 'save changes to your skill folders.' : 'export skillgraph.json.') + (S.fileAt ? ' Last file save: ' + new Date(S.fileAt).toLocaleTimeString() + '.' : '');
   }
+  // The desktop app with skill folders added: the click opens Save changes to disk; anywhere else it exports skillgraph.json.
+  function saveGoesToDisk() { return typeof wsUsable === 'function' && wsUsable() && !!(WS.roots && WS.roots.length) && !!(window.SGApp && SGApp.ws); }
   function saveToFile() {
-    const disk = typeof wsUsable === 'function' && wsUsable() && S.project.nodes.some(n => n.origin);
-    if (disk && window.SGApp && SGApp.ws) SGApp.ws.openSaveDisk(); else exportJson();
+    if (saveGoesToDisk()) SGApp.ws.openSaveDisk(); else exportJson();
   }
   const CLOUD_LABEL = { ok: 'Cloud ✓', syncing: 'Cloud syncing…', local: 'Local only', error: 'Cloud error' };
   function updateCloud(st, reason) {
