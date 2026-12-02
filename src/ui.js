@@ -32,6 +32,10 @@
   // Plain words for arrow kinds (Guided mode); the technical kind stays in the tooltip and in Expert mode.
   const PLAIN_SHORT = { REQUIRED: 'always uses', OPTIONAL: 'sometimes uses', NEXT: 'then goes to', PARALLEL: 'fans out to', WORKER: 'for each item', DELEGATE: 'hands off to', FORK: 'runs as', PRELOAD: 'knows', TOOL: 'uses tool', CREATES: 'creates', GUARDS: 'guards' };
   const kindWord = k => (S.mode === 'guided' && PLAIN_SHORT[k]) || shortOf(k);
+  // Same for pickers and panel headings, where Expert mode shows the full kind name (REQUIRED), not the short tag.
+  const kindName = k => (S.mode === 'guided' && PLAIN_SHORT[k]) || k;
+  // Tooltip: the technical kind with its meaning, so the plain word never hides it.
+  const kindTip = k => k + (KIND_HELP[k] ? ': ' + KIND_HELP[k] : '');
   const TYPES = ['router', 'skill', 'ref', 'meta', 'agent', 'connector', 'parallel', 'hook'];
   const TYPE_HINT = { router: 'Entry point, tier 0', skill: 'Workflow or sub-skill', ref: 'Leaf reference material', meta: 'Skill that creates skills', agent: 'Subagent definition', connector: 'MCP server and tools', parallel: 'Fan-out lane of workers', hook: 'Command run on a Claude Code event' };
   const KINDS_ALL = Object.keys(KIND_FB);
@@ -401,7 +405,7 @@
     const t1 = sv('tspan', { class: 'k' }); t1.setAttribute('fill', ks.color);
     const t2 = sv('tspan', { class: 'c' });
     text.append(t1, t2); lab.append(rect, text); g.append(hit, line, lab);
-    const tip = sv('title'); tip.textContent = e.kind + (KIND_HELP[e.kind] ? ': ' + KIND_HELP[e.kind] : ''); g.append(tip);
+    const tip = sv('title'); tip.textContent = kindTip(e.kind); g.append(tip);
     const l = edgeLabel(e); t1.textContent = l.k; t2.textContent = l.c ? ' · ' + l.c : '';
     g._parts = { hit, line, rect, text, lab, t1, t2 };
     return g;
@@ -468,7 +472,7 @@
     g.style.display = '';
     const l = edgeLabel(e), q = g._parts, obs = obstaclesFor(e);
     const tip = g.querySelector('title'), cond = (e.condition || '').trim();
-    if (tip) tip.textContent = e.kind + (KIND_HELP[e.kind] ? ': ' + KIND_HELP[e.kind] : '') + (cond ? '\nCondition: ' + cond : '');
+    if (tip) tip.textContent = kindTip(e.kind) + (cond ? '\nCondition: ' + cond : '');
     let w = (l.k.length * 6.6 + (l.c ? l.c.length * 5.5 + 14 : 0)) + 14;
     q.t2.textContent = l.c ? ' · ' + l.c : '';
     const r = laneRoute(p, w, obs);
@@ -655,7 +659,7 @@
     const e = r.edge;
     if (e && !S.project.edges.some(x => x.id === e.id)) S.project.edges.push(e);
     pushSnap(before); structureChanged();
-    S.tab = 'meta'; select({ kind: 'edge', id: e.id }); toast(`Connected as ${e.kind}. Adjust it in the panel.`);
+    S.tab = 'meta'; select({ kind: 'edge', id: e.id }); toast(`Connected as ${kindName(e.kind)}. Adjust it in the panel.`);
     return true;
   }
   function startConnect(id) {
@@ -729,7 +733,8 @@
     const field = (label, input, onApply) => h('div', { class: 'fld' }, h('div', { class: 'lb' }, label), h('div', { class: 'bulkrow' }, input, h('button', { class: 'btn sm', onclick: onApply }, 'Apply')));
     const others = S.project.nodes.filter(n => !S.multi.has(n.id) && n.type !== 'parallel').sort((a, b) => a.name < b.name ? -1 : 1);
     const to = sel([['', 'choose a node…']].concat(others.map(n => [n.id, n.name])), '');
-    const kind = sel([['REQUIRED', 'always uses (REQUIRED)'], ['OPTIONAL', 'sometimes uses (OPTIONAL)'], ['NEXT', 'then goes to (NEXT)']], 'OPTIONAL');
+    const kind = sel(['REQUIRED', 'OPTIONAL', 'NEXT'].map(k => [k, kindName(k)]), 'OPTIONAL');
+    [...kind.options].forEach(o => { o.title = kindTip(o.value); });
     const addArrows = () => {
       if (!to.value) { toast('Choose the node the arrows point to.'); return; }
       pushUndo(); let n = 0; const bad = [];
@@ -788,7 +793,7 @@
           : i === nHigh ? [h('div', { class: 'sec-h' }, 'Less sure (' + (rows.length - nHigh) + '), not selected')] : [];
         const cb = h('input', { type: 'checkbox' }); cb.checked = r.on;
         cb.addEventListener('change', () => { r.on = cb.checked; upd(); });
-        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k }, S.mode === 'guided' && PLAIN_SHORT[k] ? PLAIN_SHORT[k] + ' (' + k + ')' : k); if (k === r.kind) o.selected = true; return o; }));
+        const kind = h('select', { class: 'sel sm', 'aria-label': 'Arrow type' }, ...r.allowed.map(k => { const o = h('option', { value: k, title: kindTip(k) }, kindName(k)); if (k === r.kind) o.selected = true; return o; }));
         kind.addEventListener('change', () => { r.kind = kind.value; });
         const cond = h('input', { class: 'inp sm', value: r.condition, placeholder: 'condition (optional)', 'aria-label': 'Condition' });
         cond.addEventListener('change', () => { r.condition = cond.value; });
@@ -1474,15 +1479,14 @@
   }
   function edgePanel(e) {
     const a = node(e.from), b = node(e.to), ks = KS(e.kind);
-    const head = h('div', { class: 'p-head' }, h('span', { class: 'tag', style: '--tc:' + ks.color }, e.kind), h('div', { class: 'ttl', style: 'font-family:var(--sans)' }, 'Connection'), closeBtn());
+    const head = h('div', { class: 'p-head' }, h('span', { class: 'tag', style: '--tc:' + ks.color, title: kindTip(e.kind) }, kindName(e.kind)), h('div', { class: 'ttl', style: 'font-family:var(--sans)' }, 'Connection'), closeBtn());
     const body = h('div', { class: 'p-body' });
     body.addEventListener('focusout', () => { S.pending = null; });
     body.append(h('div', { class: 'edgehead' }, typeTag(a ? a.type : 'skill'), h('span', { class: 'nm' }, a ? a.name : '?'), h('span', { class: 'ar' }, '→'), typeTag(b ? b.type : 'skill'), h('span', { class: 'nm' }, b ? b.name : '?')));
     let kinds = (a && b) ? (C.allowedKinds(a, b) || []).slice() : [];
     if (kinds.indexOf(e.kind) < 0) kinds.unshift(e.kind);
     if (guided()) kinds = kinds.filter(k => (k !== 'FORK' && k !== 'CREATES') || k === e.kind);
-    const PLAIN = { REQUIRED: 'Always run it (required)', OPTIONAL: 'Run it only when needed', NEXT: 'Continue with it afterwards', PARALLEL: 'Fan out to many at once', WORKER: 'Worker of the parallel step', DELEGATE: 'Hand off to a helper agent', PRELOAD: 'Agent knows this skill from the start', TOOL: 'Use an outside tool' };
-    const ksel = h('select', { class: 'sel' }, kinds.map(k => h('option', { value: k }, (guided() && PLAIN[k] ? PLAIN[k] + ' - ' + k : k) + (C.allowedKinds(a, b).indexOf(k) < 0 ? ' (invalid here)' : ''))));
+    const ksel = h('select', { class: 'sel' }, kinds.map(k => h('option', { value: k, title: kindTip(k) }, kindName(k) + (C.allowedKinds(a, b).indexOf(k) < 0 ? ' (invalid here)' : ''))));
     ksel.value = e.kind;
     const help = h('div', { class: 'hintx' }, KIND_HELP[e.kind] || '');
     const pre = h('div', { class: 'preview' });
@@ -1499,7 +1503,7 @@
       ts.addEventListener('change', () => { pushUndo(); e.tool = ts.value; refreshEdgeLabel(e); updPre(); scheduleSave(); });
       body.append(fld('Tool', ts));
     }
-    const cond = h('textarea', { class: 'ta', rows: 3, placeholder: e.kind === 'OPTIONAL' ? 'Required for OPTIONAL: when should it be used?' : 'Condition (optional)' }); cond.value = e.condition || '';
+    const cond = h('textarea', { class: 'ta', rows: 3, placeholder: e.kind === 'OPTIONAL' ? (guided() ? 'When should it be used? (needed here)' : 'Required for OPTIONAL: when should it be used?') : 'Condition (optional)' }); cond.value = e.condition || '';
     cond.addEventListener('focus', beginEdit);
     cond.addEventListener('input', () => { commitEdit(); e.condition = cond.value; refreshEdgeLabel(e); updPre(); scheduleSave(); refreshIssues(); });
     body.append(fld('Condition', cond, { hint: 'Starts with when/if/after… and it is used as written; otherwise it is joined with a connective.' }));
@@ -1528,7 +1532,7 @@
       const shared = seen.has(n.id);
       const ks = e && KS(e.kind), cond = e ? ((e.condition || '').trim() || (e.kind === 'TOOL' && e.tool) || '') : '';
       const r = h('div', { class: 'ol-row' + (S.sel && S.sel.kind === 'node' && S.sel.id === n.id ? ' selected' : '') + (matches(n) ? '' : ' dim'), style: `margin-left:${depth * 22}px`, onclick: () => select({ kind: 'node', id: n.id }) },
-        e ? h('span', { class: 'ol-kind', style: 'background:' + ks.color }, shortOf(e.kind)) : h('span', { class: 'ol-kind', style: 'background:transparent' }),
+        e ? h('span', { class: 'ol-kind', style: 'background:' + ks.color, title: kindTip(e.kind) }, kindWord(e.kind)) : h('span', { class: 'ol-kind', style: 'background:transparent' }),
         typeTag(n.type), h('span', { class: 'ol-name' }, n.name),
         shared ? h('span', { class: 'ol-shared' }, '↺ shared') : null,
         cond ? h('span', { class: 'ol-cond' }, trunc(cond, 40)) : null,
